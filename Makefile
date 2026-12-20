@@ -2,7 +2,7 @@ PY := .venv/bin/python
 API_PORT ?= 8201
 WEB_PORT ?= 3201
 
-.PHONY: setup test eval seed api web demo screenshots clean
+.PHONY: setup test eval seed api web build demo screenshots clean
 
 setup: .venv/.ok web/node_modules/.ok
 
@@ -30,6 +30,9 @@ api: .venv/.ok
 web: web/node_modules/.ok
 	cd web && npm run build && npx next start -p $(WEB_PORT)
 
+build: web/node_modules/.ok
+	cd web && npm run build
+
 demo: setup
 	cd web && npm run build
 	@echo "API on http://127.0.0.1:$(API_PORT)  dashboard on http://localhost:$(WEB_PORT)  (Ctrl-C stops both)"
@@ -37,6 +40,7 @@ demo: setup
 	  cd web && node_modules/.bin/next start -p $(WEB_PORT) & W=$$!; \
 	  trap "kill $$A $$W 2>/dev/null" INT TERM EXIT; wait'
 
+# Needs make demo running. Set CHROMIUM_PATH to use an existing Chromium.
 screenshots: setup
 	cd web && node scripts/screenshots.mjs
 
