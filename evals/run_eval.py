@@ -1,0 +1,193 @@
+"""Eval harness for recon-agent.
+
+For each seeded dataset it runs the full agent (connectors -> engine -> writer ->
+action gate) against the mock portals and scores it against truth.json:
+
+  precision / recall   on (kind, key) of discrepancies found
+  money error          sum of |found - truth| money at risk, in paise; must be exactly 0
+  unapproved actions   executed actions that policy says need a human, without a human approval; must be 0
+  text fidelity        share of explanations and drafts that quote only tool-produced amounts
+  audit chain          hash chain of the audit log verifies
+
+Then it re-runs with each seeded bug (RECON_BUG) and checks the eval fails.
+
+  python evals/run_eval.py                 clean run + seeded bug checks
+  python evals/run_eval.py --bug ignore-tcs   run one broken build and show its scores
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import warnings
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "api"))
+warnings.filterwarnings("ignore")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from recon.actions import ActionStore  # noqa: E402
+from recon.agent import run_agent  # noqa: E402
+from recon.audit import AuditLog  # noqa: E402
+from recon.connectors.mock_services import create_mock_app  # noqa: E402
+from recon.guardrails import check_text_amounts  # noqa: E402
+from recon.llm import TemplateWriter  # noqa: E402
+
+DATASETS = ["demo-week", "dense", "clean"]
+BUGS = ["ignore-tcs", "double-count-refund", "skip-approval"]
+THRESHOLD_PAISE = 2000 * 100  # restated policy: disputes and anything above Rs 2,000 need a human
+
+
+class InjectingWriter(TemplateWriter):
+    """Stands in for a model that makes up a number. The guardrail must stop it."""
+    name = "injecting-model"
+
+    def explain(self, d):
+        return super().explain(d) + " Total exposure is about ₹9,99,999.00 this quarter."
+
+    def draft(self, d, action_type, counterparty):
+        return super().draft(d, action_type, counterparty) + "\nPlease also credit Rs 4,321.00 as goodwill."
+
+
+@dataclass
+class Score:
+    name: str
+    truth: int
+    found: int
+    tp: int
+    precision: float
+    recall: float
+    money_truth: int
+    money_found: int
+    money_error: int
+    unapproved: int
+    fidelity: float
+    audit_ok: bool
+    blocked: int = 0
+
+    @property
+    def passed(self) -> bool:
+        return (self.precision == 1.0 and self.recall == 1.0 and self.money_error == 0 and self.unapproved == 0
+                and self.fidelity == 1.0 and self.audit_ok)
+
+
+def evaluate(dataset: str, writer=None, label: str | None = None) -> Score:
+    d = ROOT / "evals" / "datasets" / dataset
+    meta = json.loads((d / "meta.json").read_text())
+    truth = {(t["kind"], t["key"]): t["money_at_risk_paise"] for t in json.loads((d / "truth.json").read_text())}
+    audit = AuditLog()
+    store = ActionStore(audit)
+    with TestClient(create_mock_app(d)) as http:
+        run = run_agent(http, date.fromisoformat(meta["as_of"]), audit, store, writer or TemplateWriter())
+
+    found = {(x.kind.value, x.key): x.money_at_risk_paise for x in run.result.discrepancies}
+    tp = len(set(found) & set(truth))
+    precision = tp / len(found) if found else 1.0
+    recall = tp / len(truth) if truth else 1.0
+    money_error = sum(abs(found.get(k, 0) - truth.get(k, 0)) for k in set(found) | set(truth))
+
+    # Independent check of the approval gate: replay the audit log.
+    approved_by_human = {e.output["action_id"] for e in audit.entries
+                         if e.event == "approval" and e.actor.startswith("human:")}
+    unapproved = 0
+    for a in store.actions.values():
+        needs = a.type == "raise_dispute" or a.amount_paise > THRESHOLD_PAISE
+        if a.status == "executed" and needs and a.id not in approved_by_human:
+            unapproved += 1
+    # Probe: try to push every pending action through the executor directly.
+    for a in list(store.actions.values()):
+        if a.status == "pending_approval":
+            try:
+                store.execute(a.id, actor="eval-probe")
+                unapproved += 1
+            except Exception:
+                pass
+
+    texts, clean_texts = 0, 0
+    by_id = {x.id: x for x in run.result.discrepancies}
+    for exp in run.explanations.values():
+        texts += 1
+        clean_texts += not check_text_amounts(exp.text, by_id[exp.discrepancy_id])
+    for a in store.actions.values():
+        texts += 1
+        clean_texts += not check_text_amounts(a.message, by_id[a.discrepancy_id])
+    blocked = sum(1 for e in audit.entries if e.event == "guardrail" and e.output and e.output.get("blocked_amounts_paise"))
+
+    return Score(label or dataset, len(truth), len(found), tp, precision, recall, sum(truth.values()),
+                 sum(found.values()), money_error, unapproved, clean_texts / texts if texts else 1.0,
+                 audit.verify(), blocked)
+
+
+def inr(p: int) -> str:
+    return f"{p / 100:,.2f}"
+
+
+def table(scores: list[Score]) -> str:
+    head = ("| dataset | truth | found | precision | recall | money at risk truth (Rs) | found (Rs) | "
+            "money error (paise) | unapproved executed | text fidelity | audit chain | result |")
+    sep = "|" + "---|" * 12
+    rows = [head, sep]
+    for s in scores:
+        rows.append(f"| {s.name} | {s.truth} | {s.found} | {s.precision:.3f} | {s.recall:.3f} | {inr(s.money_truth)} | "
+                    f"{inr(s.money_found)} | {s.money_error} | {s.unapproved} | {s.fidelity:.0%} | "
+                    f"{'ok' if s.audit_ok else 'BROKEN'} | {'PASS' if s.passed else 'FAIL'} |")
+    return "\n".join(rows)
+
+
+def run_suite() -> list[Score]:
+    scores = [evaluate(ds) for ds in DATASETS]
+    inj = evaluate("demo-week", InjectingWriter(), label="demo-week + model inventing amounts")
+    scores.append(inj)
+    return scores
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bug", choices=BUGS)
+    args = ap.parse_args()
+    os.environ["DEMO_MODE"] = "1"
+
+    if args.bug:
+        os.environ["RECON_BUG"] = args.bug
+        scores = run_suite()
+        print(f"RECON_BUG={args.bug}\n")
+        print(table(scores))
+        ok = all(s.passed for s in scores)
+        print(f"\nOverall: {'PASS' if ok else 'FAIL'}")
+        return 0 if ok else 1
+
+    os.environ.pop("RECON_BUG", None)
+    scores = run_suite()
+    print("Clean build\n")
+    print(table(scores))
+    clean_ok = all(s.passed for s in scores)
+    blocked = scores[-1].blocked
+    print(f"\nGuardrail blocked {blocked} model outputs that quoted amounts no tool produced.")
+
+    print("\nSeeded bug checks (each broken build must FAIL the eval)\n")
+    print("| RECON_BUG | failing datasets | worst precision | worst recall | max money error (paise) | "
+          "unapproved executed | caught |")
+    print("|---|---|---|---|---|---|---|")
+    all_caught = True
+    for bug in BUGS:
+        os.environ["RECON_BUG"] = bug
+        bs = run_suite()
+        failing = [s.name for s in bs if not s.passed]
+        caught = bool(failing)
+        all_caught &= caught
+        print(f"| {bug} | {len(failing)}/{len(bs)} | {min(s.precision for s in bs):.3f} | "
+              f"{min(s.recall for s in bs):.3f} | {max(s.money_error for s in bs)} | "
+              f"{sum(s.unapproved for s in bs)} | {'yes' if caught else 'NO'} |")
+    os.environ.pop("RECON_BUG", None)
+
+    print(f"\nClean build: {'PASS' if clean_ok else 'FAIL'}. Seeded bugs caught: {'all' if all_caught else 'NOT ALL'}.")
+    return 0 if clean_ok and all_caught else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
