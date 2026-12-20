@@ -4,7 +4,9 @@ An operations agent that reconciles store orders, marketplace settlements and pa
 
 **Reference build for a fictional customer.** "Neelgiri Threads" is made up. All data is seeded by a script in this repo. No real company, user count or revenue is implied.
 
-![Reconciliation overview](docs/overview.png)
+![Landing page](docs/landing-hero.png)
+
+![Dashboard overview](docs/dashboard-overview.png)
 
 ## The customer problem
 
@@ -31,14 +33,34 @@ What goes wrong in a normal week: partial refunds keyed wrong, gateway fees abov
 - **A deterministic matching engine** that checks 13 kinds of discrepancy and returns expected amount, actual amount, money at risk and the evidence rows from every source.
 - **An agent with typed tools**: `fetch_orders`, `fetch_settlements`, `fetch_payments`, `match`, `explain_mismatch`, `draft_action`. Each tool has a pydantic input and output model and every call is logged.
 - **Guardrails**: `draft_action` takes only a discrepancy id, so there is no way to pass it an amount. Any amount quoted in model text is checked against the numbers the tools produced, and text with an unknown amount is replaced by a template. One `execute` function is the only way into the outbox, and it refuses unapproved risky actions.
-- **A Next.js dashboard**: summary, each mismatch with evidence from each source and a plain-language explanation, an approval queue (approve, reject, edit), and the audit log.
+- **A Next.js app** with two parts. A landing page at `/` explains the build and shows the latest eval numbers. The dashboard at `/app` has the summary, each mismatch with evidence from each source and a plain-language explanation, an approval queue (approve, reject, edit), the audit log with a hash chain check, and the eval results.
 - **An eval harness** with three seeded datasets, ground truth, and three seeded bugs that the eval must catch.
 
-| Mismatch detail | Approval queue |
+| Mismatch detail, after approval | Approval queue |
 |---|---|
 | ![Mismatch detail](docs/mismatch-detail.png) | ![Approval queue](docs/approvals.png) |
 
-![Audit log](docs/audit-log.png)
+| Audit log, filtered to approvals | Evals on the landing page |
+|---|---|
+| ![Audit log](docs/audit-log.png) | ![Evals section](docs/landing-evals.png) |
+
+| Landing on a phone | Dashboard on a phone |
+|---|---|
+| ![Mobile landing](docs/landing-mobile.png) | ![Mobile dashboard](docs/dashboard-mobile.png) |
+
+### Routes
+
+| Route | What it shows |
+|---|---|
+| `/` | Landing page: the problem, how it works, guardrails, eval numbers, how to run it, architecture |
+| `/app` | Overview: orders matched, mismatches, money at risk, waiting for approval, where the money is, mismatch table |
+| `/app/mismatches` | All mismatches with filters by kind, status and text |
+| `/app/mismatches/[id]` | Expected, actual and at risk from the engine, the explanation, evidence rows from each source, and the drafted action with approve, reject and edit |
+| `/app/approvals` | Actions waiting for a person, and the ones already decided or auto-run |
+| `/app/audit` | Every audit entry, newest first, with event and actor filters and the hash chain check |
+| `/app/evals` | The latest `make eval` results and seeded bug checks |
+
+The eval numbers on `/` and `/app/evals` are not typed by hand. `make eval` writes them to `web/lib/eval-latest.json`, and the pages read that file at build time.
 
 ## Architecture
 
@@ -157,7 +179,7 @@ Unit tests:
 
 ```
 $ make test
-24 passed, 1 warning in 0.25s
+24 passed, 1 warning in 0.44s
 ```
 
 They cover parsing of portal money formats, rounding, each refund case, fee math to the paisa, return-line math, the approval gate, edits, the tamper check on the audit chain, and an API flow that proves a direct execute call on a pending dispute returns 409.
@@ -170,17 +192,20 @@ Needs Python 3.11 or newer (I ran it on 3.15) and Node 22 or newer. No API key n
 make demo
 ```
 
-This creates `.venv`, installs the web app, builds it, and starts the API on http://127.0.0.1:8201 and the dashboard on http://localhost:3201. Ctrl-C stops both.
+This creates `.venv`, installs the web app, builds it, and starts the API on http://127.0.0.1:8201 and the web app on http://localhost:3201. The landing page is at `/` and the dashboard is at http://localhost:3201/app. Ctrl-C stops both.
 
 Other commands:
 
 ```
 make test                      unit tests
-make eval                      eval table plus seeded bug checks
+make eval                      eval table plus seeded bug checks, writes web/lib/eval-latest.json
 make eval BUG=skip-approval    run one broken build
 make seed                      regenerate the datasets
+make build                     production build of the web app
 make screenshots               headless screenshots into docs/ (demo must be running)
 ```
+
+`make screenshots` walks the main flow in headless Chromium: landing, Open dashboard, open a mismatch, approve it, then check the audit log shows the approval. It also refreshes `web/public/preview-overview.png`, the dashboard image on the landing page, so rebuild after it. If Playwright's own browser is not installed, point it at an existing one with `CHROMIUM_PATH=/path/to/chrome make screenshots`.
 
 To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_API_KEY` in the environment. Amounts still come only from the engine, and any model text that quotes an unknown amount is replaced and logged.
 
@@ -209,6 +234,8 @@ To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_A
 - The amount guardrail checks rupee amounts with a currency marker or comma grouping. A bare number like 1299.00 in model text is not checked.
 - The OpenAI path is implemented but was not exercised in this build because no key was used. The eval runs the rule-based writer and a deliberately bad writer.
 - The marketplace format is one invented layout, not a copy of any real marketplace report.
+- The eval numbers on the landing page are read at build time. After `make eval`, rebuild the web app to show new numbers.
+- The reviewer chip in the dashboard header shows the name typed into the review field. It is not a signed-in user.
 
 ## Repo layout
 
@@ -217,6 +244,8 @@ api/recon/            engine, connectors, tools, guardrails, audit, API
 api/tests/            pytest
 evals/datasets/       seeded data + truth.json per dataset
 evals/run_eval.py     scorer
-web/                  Next.js dashboard
+web/app/page.tsx      landing page
+web/app/app/          dashboard routes under /app
+web/lib/eval-latest.json  numbers written by make eval
 docs/                 screenshots
 ```
