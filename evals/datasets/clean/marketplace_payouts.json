@@ -1,0 +1,52 @@
+{
+  "payouts": [
+    {
+      "payout_id": "PO-20261204",
+      "amount": "3,027.34",
+      "utr": "UTIB26120483029222",
+      "credited_on": "05/12/2026"
+    },
+    {
+      "payout_id": "PO-20261207",
+      "amount": "1,503.68",
+      "utr": "UTIB26120783121273",
+      "credited_on": "08/12/2026"
+    },
+    {
+      "payout_id": "PO-20261208",
+      "amount": "1,475.33",
+      "utr": "UTIB26120860931037",
+      "credited_on": "09/12/2026"
+    },
+    {
+      "payout_id": "PO-20261209",
+      "amount": "1,427.00",
+      "utr": "UTIB26120960012983",
+      "credited_on": "10/12/2026"
+    },
+    {
+      "payout_id": "PO-20261210",
+      "amount": "391.65",
+      "utr": "UTIB26121089472654",
+      "credited_on": "11/12/2026"
+    },
+    {
+      "payout_id": "PO-20261211",
+      "amount": "4,829.60",
+      "utr": "UTIB26121196104637",
+      "credited_on": "12/12/2026"
+    },
+    {
+      "payout_id": "PO-20261212",
+      "amount": "274.36",
+      "utr": "UTIB26121260644266",
+      "credited_on": "13/12/2026"
+    },
+    {
+      "payout_id": "PO-20261213",
+      "amount": "2,650.28",
+      "utr": "UTIB26121344757606",
+      "credited_on": "14/12/2026"
+    }
+  ]
+}

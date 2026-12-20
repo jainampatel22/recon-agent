@@ -1,0 +1,92 @@
+[
+  {
+    "kind": "amount_mismatch",
+    "key": "NT-10409",
+    "money_at_risk_paise": 20000,
+    "story": "Coupon applied at checkout page but not on the order"
+  },
+  {
+    "kind": "commission_mismatch",
+    "key": "OD3318547",
+    "money_at_risk_paise": 2119,
+    "story": "Category mapped to a higher commission slab"
+  },
+  {
+    "kind": "commission_mismatch",
+    "key": "OD3318589",
+    "money_at_risk_paise": 4714,
+    "story": "Category mapped to a higher commission slab"
+  },
+  {
+    "kind": "duplicate_webhook",
+    "key": "pay_0700060E",
+    "money_at_risk_paise": 0,
+    "story": "payment.captured webhook replayed after a timeout"
+  },
+  {
+    "kind": "duplicate_webhook",
+    "key": "pay_0700092E",
+    "money_at_risk_paise": 0,
+    "story": "payment.captured webhook replayed after a timeout"
+  },
+  {
+    "kind": "gateway_fee_mismatch",
+    "key": "NT-10423",
+    "money_at_risk_paise": 1060,
+    "story": "Charged corporate-card rate 3% instead of contracted 2%"
+  },
+  {
+    "kind": "missing_payment",
+    "key": "NT-10428",
+    "money_at_risk_paise": 99900,
+    "story": "Order shipped but the gateway never captured payment"
+  },
+  {
+    "kind": "missing_payout",
+    "key": "PO-20261206",
+    "money_at_risk_paise": 711800,
+    "story": "Settlement marked paid, no bank credit or UTR"
+  },
+  {
+    "kind": "payout_short",
+    "key": "PO-20261208",
+    "money_at_risk_paise": 42000,
+    "story": "Undisclosed reserve held back from the payout"
+  },
+  {
+    "kind": "refund_amount_mismatch",
+    "key": "NT-10444",
+    "money_at_risk_paise": 20000,
+    "story": "Partial refund keyed as 500 at gateway instead of 300"
+  },
+  {
+    "kind": "refund_not_processed",
+    "key": "NT-10402",
+    "money_at_risk_paise": 59900,
+    "story": "Support promised a refund, nobody triggered it at the gateway"
+  },
+  {
+    "kind": "settlement_delayed",
+    "key": "OD3318540",
+    "money_at_risk_paise": 418502,
+    "story": "Marketplace skipped this order in its settlement cycle"
+  },
+  {
+    "kind": "tcs_mismatch",
+    "key": "OD3318421",
+    "money_at_risk_paise": 905,
+    "story": "TCS deducted at the old 1% rate instead of 0.5%"
+  },
+  {
+    "kind": "tds_mismatch",
+    "key": "OD3318568",
+    "money_at_risk_paise": 1628,
+    "story": "TDS 194-O deducted at the old 1% rate instead of 0.1%"
+  },
+  {
+    "kind": "unrecorded_refund",
+    "key": "NT-10418",
+    "money_at_risk_paise": 25000,
+    "story": "Refund issued from gateway dashboard, never logged in the store"
+  }
+]

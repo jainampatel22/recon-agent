@@ -1,0 +1,218 @@
+[
+  {
+    "kind": "amount_mismatch",
+    "key": "NT-10439",
+    "money_at_risk_paise": 20000,
+    "story": "Coupon applied at checkout page but not on the order"
+  },
+  {
+    "kind": "amount_mismatch",
+    "key": "NT-10467",
+    "money_at_risk_paise": 10000,
+    "story": "Coupon applied at checkout page but not on the order"
+  },
+  {
+    "kind": "amount_mismatch",
+    "key": "NT-10483",
+    "money_at_risk_paise": 15000,
+    "story": "Coupon applied at checkout page but not on the order"
+  },
+  {
+    "kind": "commission_mismatch",
+    "key": "OD3318414",
+    "money_at_risk_paise": 2119,
+    "story": "Category mapped to a higher commission slab"
+  },
+  {
+    "kind": "commission_mismatch",
+    "key": "OD3318449",
+    "money_at_risk_paise": 2827,
+    "story": "Category mapped to a higher commission slab"
+  },
+  {
+    "kind": "commission_mismatch",
+    "key": "OD3318519",
+    "money_at_risk_paise": 20644,
+    "story": "Category mapped to a higher commission slab"
+  },
+  {
+    "kind": "duplicate_webhook",
+    "key": "pay_2100052W",
+    "money_at_risk_paise": 0,
+    "story": "payment.captured webhook replayed after a timeout"
+  },
+  {
+    "kind": "duplicate_webhook",
+    "key": "pay_2100058Q",
+    "money_at_risk_paise": 0,
+    "story": "payment.captured webhook replayed after a timeout"
+  },
+  {
+    "kind": "duplicate_webhook",
+    "key": "pay_2100102P",
+    "money_at_risk_paise": 0,
+    "story": "payment.captured webhook replayed after a timeout"
+  },
+  {
+    "kind": "gateway_fee_mismatch",
+    "key": "NT-10431",
+    "money_at_risk_paise": 4128,
+    "story": "Charged corporate-card rate 3% instead of contracted 2%"
+  },
+  {
+    "kind": "gateway_fee_mismatch",
+    "key": "NT-10456",
+    "money_at_risk_paise": 1532,
+    "story": "Charged corporate-card rate 3% instead of contracted 2%"
+  },
+  {
+    "kind": "gateway_fee_mismatch",
+    "key": "NT-10457",
+    "money_at_risk_paise": 942,
+    "story": "Charged corporate-card rate 3% instead of contracted 2%"
+  },
+  {
+    "kind": "missing_payment",
+    "key": "NT-10430",
+    "money_at_risk_paise": 129900,
+    "story": "Order shipped but the gateway never captured payment"
+  },
+  {
+    "kind": "missing_payment",
+    "key": "NT-10447",
+    "money_at_risk_paise": 189900,
+    "story": "Order shipped but the gateway never captured payment"
+  },
+  {
+    "kind": "missing_payment",
+    "key": "NT-10472",
+    "money_at_risk_paise": 79900,
+    "story": "Order shipped but the gateway never captured payment"
+  },
+  {
+    "kind": "missing_payout",
+    "key": "PO-20261205",
+    "money_at_risk_paise": 425745,
+    "story": "Settlement marked paid, no bank credit or UTR"
+  },
+  {
+    "kind": "missing_payout",
+    "key": "PO-20261212",
+    "money_at_risk_paise": 373396,
+    "story": "Settlement marked paid, no bank credit or UTR"
+  },
+  {
+    "kind": "payout_short",
+    "key": "PO-20261206",
+    "money_at_risk_paise": 87550,
+    "story": "Undisclosed reserve held back from the payout"
+  },
+  {
+    "kind": "payout_short",
+    "key": "PO-20261208",
+    "money_at_risk_paise": 87550,
+    "story": "Undisclosed reserve held back from the payout"
+  },
+  {
+    "kind": "refund_amount_mismatch",
+    "key": "NT-10429",
+    "money_at_risk_paise": 20000,
+    "story": "Partial refund keyed as 500 at gateway instead of 300"
+  },
+  {
+    "kind": "refund_amount_mismatch",
+    "key": "NT-10442",
+    "money_at_risk_paise": 20000,
+    "story": "Partial refund keyed as 500 at gateway instead of 300"
+  },
+  {
+    "kind": "refund_amount_mismatch",
+    "key": "NT-10488",
+    "money_at_risk_paise": 20000,
+    "story": "Partial refund keyed as 500 at gateway instead of 300"
+  },
+  {
+    "kind": "refund_not_processed",
+    "key": "NT-10406",
+    "money_at_risk_paise": 30000,
+    "story": "Support promised a refund, nobody triggered it at the gateway"
+  },
+  {
+    "kind": "refund_not_processed",
+    "key": "NT-10453",
+    "money_at_risk_paise": 124900,
+    "story": "Support promised a refund, nobody triggered it at the gateway"
+  },
+  {
+    "kind": "refund_not_processed",
+    "key": "NT-10466",
+    "money_at_risk_paise": 30000,
+    "story": "Support promised a refund, nobody triggered it at the gateway"
+  },
+  {
+    "kind": "settlement_delayed",
+    "key": "OD3318547",
+    "money_at_risk_paise": 162697,
+    "story": "Marketplace skipped this order in its settlement cycle"
+  },
+  {
+    "kind": "settlement_delayed",
+    "key": "OD3318638",
+    "money_at_risk_paise": 564267,
+    "story": "Marketplace skipped this order in its settlement cycle"
+  },
+  {
+    "kind": "tcs_mismatch",
+    "key": "OD3318435",
+    "money_at_risk_paise": 1666,
+    "story": "TCS deducted at the old 1% rate instead of 0.5%"
+  },
+  {
+    "kind": "tcs_mismatch",
+    "key": "OD3318729",
+    "money_at_risk_paise": 285,
+    "story": "TCS deducted at the old 1% rate instead of 0.5%"
+  },
+  {
+    "kind": "tcs_mismatch",
+    "key": "OD3318750",
+    "money_at_risk_paise": 3333,
+    "story": "TCS deducted at the old 1% rate instead of 0.5%"
+  },
+  {
+    "kind": "tds_mismatch",
+    "key": "OD3318652",
+    "money_at_risk_paise": 4284,
+    "story": "TDS 194-O deducted at the old 1% rate instead of 0.1%"
+  },
+  {
+    "kind": "tds_mismatch",
+    "key": "OD3318841",
+    "money_at_risk_paise": 513,
+    "story": "TDS 194-O deducted at the old 1% rate instead of 0.1%"
+  },
+  {
+    "kind": "tds_mismatch",
+    "key": "OD3318869",
+    "money_at_risk_paise": 513,
+    "story": "TDS 194-O deducted at the old 1% rate instead of 0.1%"
+  },
+  {
+    "kind": "unrecorded_refund",
+    "key": "NT-10445",
+    "money_at_risk_paise": 25000,
+    "story": "Refund issued from gateway dashboard, never logged in the store"
+  },
+  {
+    "kind": "unrecorded_refund",
+    "key": "NT-10469",
+    "money_at_risk_paise": 25000,
+    "story": "Refund issued from gateway dashboard, never logged in the store"
+  },
+  {
+    "kind": "unrecorded_refund",
+    "key": "NT-10484",
+    "money_at_risk_paise": 25000,
+    "story": "Refund issued from gateway dashboard, never logged in the store"
+  }
+]
