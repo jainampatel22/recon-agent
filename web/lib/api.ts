@@ -1,0 +1,117 @@
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8201";
+
+export type Evidence = { source: "store" | "marketplace" | "gateway" | "contract"; ref: string; fields: Record<string, string | number | null> };
+
+export type Action = {
+  id: string;
+  run_id: string;
+  discrepancy_id: string;
+  type: "raise_dispute" | "mark_refund" | "flag_for_finance";
+  counterparty: string;
+  amount_paise: number;
+  amount_source: string;
+  message: string;
+  message_source: string;
+  requires_approval: boolean;
+  approval_reason: string;
+  status: "drafted" | "pending_approval" | "approved" | "rejected" | "executed";
+  created_at: string;
+  reviewed_by: string | null;
+  review_note: string | null;
+  executed_at: string | null;
+  edits: { by: string; at: string; field: string; before: string | number; after: string | number }[];
+};
+
+export type Discrepancy = {
+  id: string;
+  kind: string;
+  key: string;
+  order_id: string | null;
+  title: string;
+  expected_paise: number | null;
+  actual_paise: number | null;
+  money_at_risk_paise: number;
+  evidence: Evidence[];
+  explanation: { text: string; source: string; blocked_amounts_paise: number[] } | null;
+  action: Action | null;
+};
+
+export type Run = {
+  run_id: string;
+  as_of: string;
+  writer: string;
+  dataset: string;
+  summary: {
+    orders_total: number;
+    orders_matched: number;
+    orders_pending: number;
+    discrepancies: number;
+    money_at_risk_paise: number;
+    checked_paise: number;
+    pending_approval: number;
+    by_kind: { kind: string; label: string; count: number; money_at_risk_paise: number }[];
+  };
+  discrepancies: Discrepancy[];
+};
+
+export type AuditEntry = {
+  seq: number;
+  at: string;
+  run_id: string | null;
+  actor: string;
+  event: string;
+  tool: string | null;
+  input: Record<string, unknown> | null;
+  output: Record<string, unknown> | null;
+  detail: string | null;
+  duration_ms: number | null;
+  hash: string;
+};
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+const inrFormat = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
+
+export function inr(paise: number | null | undefined): string {
+  if (paise === null || paise === undefined) return "-";
+  return inrFormat.format(paise / 100);
+}
+
+export function rupeesToPaise(text: string): number | null {
+  const clean = text.replace(/[₹,\s]/g, "");
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(clean);
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0"));
+}
+
+export function paiseToRupeeInput(paise: number): string {
+  return `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, "0")}`;
+}
+
+export const ACTION_LABEL: Record<Action["type"], string> = {
+  raise_dispute: "Raise dispute",
+  mark_refund: "Mark refund",
+  flag_for_finance: "Flag for finance",
+};
+
+export function fieldLabel(key: string): string {
+  return key.replace(/_paise$/, "").replace(/_bps$/, "").replace(/_/g, " ");
+}
+
+export function fieldValue(key: string, value: string | number | null): string {
+  if (value === null) return "none";
+  if (key.endsWith("_paise") && typeof value === "number") return inr(value);
+  if (key.endsWith("_bps") && typeof value === "number") return `${(value / 100).toFixed(2)}%`;
+  return String(value);
+}
