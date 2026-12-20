@@ -1,0 +1,38 @@
+# One command at a customer: docker compose up --build
+# The "mocks" service stands in for the partner portals. At a real customer,
+# delete it and point MOCK_BASE_URL at the connector gateway for their accounts.
+services:
+  mocks:
+    build: .
+    command: ["uvicorn", "recon.connectors.mock_server:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      RECON_DATASET: ${RECON_DATASET:-demo-week}
+
+  api:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MOCK_BASE_URL: http://mocks:8000
+      AUDIT_PATH: /data/audit.jsonl
+      WEB_ORIGINS: http://localhost:3201
+    volumes:
+      - audit:/data
+    ports:
+      - "8201:8201"
+    depends_on:
+      - mocks
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8201
+    ports:
+      - "3201:3201"
+    depends_on:
+      - api
+
+volumes:
+  audit:
