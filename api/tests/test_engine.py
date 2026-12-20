@@ -1,0 +1,111 @@
+import json
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import DATASETS
+from recon.connectors.clients import GatewayConnector, MarketplaceConnector, StoreConnector
+from recon.connectors.mock_services import create_mock_app
+from recon.engine import expected_line, reconcile
+from recon.contract import CONTRACT
+from recon.models import (
+    GatewayRefund, Kind, Order, Payment, PaymentsBundle, SettlementsBundle, StoreRefund,
+)
+
+AS_OF = date(2026, 12, 14)
+
+
+def order(oid="NT-1", amount=129900, refunds=(), **kw):
+    base = dict(order_id=oid, channel="store", placed_on=date(2026, 12, 1), delivered_on=date(2026, 12, 3),
+                status="delivered", sku="NT-KUR-01", category="apparel", amount_paise=amount,
+                payment_method="prepaid",
+                refunds=[StoreRefund(refund_ref=f"RF-{i}", amount_paise=a, refunded_on=date(2026, 12, 4))
+                         for i, a in enumerate(refunds)])
+    base.update(kw)
+    return Order(**base)
+
+
+def pay(oid="NT-1", amount=129900, pid="pay_1", event="evt_1", fee_bps=200):
+    fee = (amount * fee_bps + 5000) // 10000
+    return Payment(event_id=event, payment_id=pid, order_id=oid, amount_paise=amount, fee_paise=fee,
+                   tax_paise=(fee * 1800 + 5000) // 10000, status="captured", created_on=date(2026, 12, 1))
+
+
+def run(orders, payments, refunds=(), bug=None):
+    return reconcile(orders, PaymentsBundle(payments=payments, refunds=list(refunds)),
+                     SettlementsBundle(lines=[], payouts=[]), AS_OF, bug=bug)
+
+
+def kinds(result):
+    return {(d.kind, d.key): d.money_at_risk_paise for d in result.discrepancies}
+
+
+def test_clean_order_matches():
+    r = run([order()], [pay()])
+    assert r.discrepancies == [] and r.orders_matched == 1
+
+
+def test_duplicate_webhook_is_flagged_but_counted_once():
+    r = run([order()], [pay(), pay(event="evt_2")])
+    assert kinds(r) == {(Kind.DUPLICATE_WEBHOOK, "pay_1"): 0}
+
+
+def test_partial_refund_that_matches_is_not_a_mismatch():
+    refund = GatewayRefund(event_id="e", refund_id="rfnd_1", payment_id="pay_1", amount_paise=30000,
+                           created_on=date(2026, 12, 4))
+    assert run([order(refunds=[30000])], [pay()], [refund]).discrepancies == []
+
+
+def test_refund_kinds_and_exact_amounts():
+    rf = lambda a, oid: GatewayRefund(event_id=f"e{oid}", refund_id=f"r{oid}", payment_id=f"pay_{oid}",  # noqa
+                                       amount_paise=a, created_on=date(2026, 12, 4))
+    orders = [order("A", refunds=[30000]), order("B", refunds=[30000]), order("C")]
+    pays = [pay("A", pid="pay_A"), pay("B", pid="pay_B"), pay("C", pid="pay_C")]
+    r = run(orders, pays, [rf(50000, "B"), rf(25000, "C")])
+    assert kinds(r) == {
+        (Kind.REFUND_NOT_PROCESSED, "A"): 30000,
+        (Kind.REFUND_AMOUNT_MISMATCH, "B"): 20000,
+        (Kind.UNRECORDED_REFUND, "C"): 25000,
+    }
+
+
+def test_fee_overcharge_is_exact():
+    r = run([order()], [pay(fee_bps=300)])
+    # 3% of 1299 = 38.97 + GST 7.01 = 45.98; 2% = 25.98 + 4.68 = 30.66; diff 15.32
+    assert kinds(r) == {(Kind.GATEWAY_FEE_MISMATCH, "NT-1"): 1532}
+
+
+def test_cancelled_prepaid_without_payment_is_not_missing():
+    assert run([order(status="cancelled", delivered_on=None)], []).discrepancies == []
+
+
+def test_marketplace_return_line_math_mirrors_sale():
+    sale = expected_line("sale", 129900, "apparel", CONTRACT)
+    ret = expected_line("return", -129900, "apparel", CONTRACT)
+    assert ret["commission_paise"] == -sale["commission_paise"]
+    assert ret["tcs_paise"] == -sale["tcs_paise"]
+    assert ret["shipping_paise"] == 0
+
+
+def _load(name):
+    d = DATASETS / name
+    with TestClient(create_mock_app(d)) as c:
+        data = (StoreConnector(c).fetch_orders(), GatewayConnector(c).fetch_payments(),
+                MarketplaceConnector(c).fetch_settlements())
+    return data, date.fromisoformat(json.loads((d / "meta.json").read_text())["as_of"]), \
+        {(t["kind"], t["key"]): t["money_at_risk_paise"] for t in json.loads((d / "truth.json").read_text())}
+
+
+@pytest.mark.parametrize("name", ["demo-week", "dense", "clean"])
+def test_seeded_datasets_match_truth_exactly(name):
+    (o, p, s), as_of, truth = _load(name)
+    r = reconcile(o, p, s, as_of)
+    assert {(d.kind.value, d.key): d.money_at_risk_paise for d in r.discrepancies} == truth
+
+
+@pytest.mark.parametrize("bug", ["ignore-tcs", "double-count-refund"])
+def test_seeded_bugs_change_the_answer(bug):
+    (o, p, s), as_of, truth = _load("demo-week")
+    r = reconcile(o, p, s, as_of, bug=bug)
+    assert {(d.kind.value, d.key): d.money_at_risk_paise for d in r.discrepancies} != truth
