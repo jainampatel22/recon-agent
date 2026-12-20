@@ -13,6 +13,9 @@ Then it re-runs with each seeded bug (RECON_BUG) and checks the eval fails.
 
   python evals/run_eval.py                 clean run + seeded bug checks
   python evals/run_eval.py --bug ignore-tcs   run one broken build and show its scores
+
+The clean run also writes the numbers to web/lib/eval-latest.json, which the
+landing page and the dashboard Evals page read. Nothing there is typed by hand.
 """
 from __future__ import annotations
 
@@ -139,6 +142,17 @@ def table(scores: list[Score]) -> str:
     return "\n".join(rows)
 
 
+def score_json(s: Score) -> dict:
+    return {
+        "dataset": s.name, "truth": s.truth, "found": s.found,
+        "precision": round(s.precision, 3), "recall": round(s.recall, 3),
+        "money_truth_paise": s.money_truth, "money_found_paise": s.money_found,
+        "money_error_paise": s.money_error, "unapproved_executed": s.unapproved,
+        "text_fidelity": round(s.fidelity, 3), "audit_chain_ok": s.audit_ok,
+        "blocked": s.blocked, "passed": s.passed,
+    }
+
+
 def run_suite() -> list[Score]:
     scores = [evaluate(ds) for ds in DATASETS]
     inj = evaluate("demo-week", InjectingWriter(), label="demo-week + model inventing amounts")
@@ -174,6 +188,7 @@ def main() -> int:
           "unapproved executed | caught |")
     print("|---|---|---|---|---|---|---|")
     all_caught = True
+    bug_rows = []
     for bug in BUGS:
         os.environ["RECON_BUG"] = bug
         bs = run_suite()
@@ -183,7 +198,24 @@ def main() -> int:
         print(f"| {bug} | {len(failing)}/{len(bs)} | {min(s.precision for s in bs):.3f} | "
               f"{min(s.recall for s in bs):.3f} | {max(s.money_error for s in bs)} | "
               f"{sum(s.unapproved for s in bs)} | {'yes' if caught else 'NO'} |")
+        bug_rows.append({
+            "bug": bug, "failing": len(failing), "total": len(bs),
+            "worst_precision": round(min(s.precision for s in bs), 3),
+            "worst_recall": round(min(s.recall for s in bs), 3),
+            "max_money_error_paise": max(s.money_error for s in bs),
+            "unapproved_executed": sum(s.unapproved for s in bs), "caught": caught,
+        })
     os.environ.pop("RECON_BUG", None)
+
+    out = ROOT / "web" / "lib" / "eval-latest.json"
+    out.write_text(json.dumps({
+        "command": "make eval",
+        "clean": [score_json(s) for s in scores],
+        "guardrail_blocked": blocked,
+        "bugs": bug_rows,
+        "clean_pass": clean_ok,
+        "all_bugs_caught": all_caught,
+    }, indent=2) + "\n")
 
     print(f"\nClean build: {'PASS' if clean_ok else 'FAIL'}. Seeded bugs caught: {'all' if all_caught else 'NOT ALL'}.")
     return 0 if clean_ok and all_caught else 1

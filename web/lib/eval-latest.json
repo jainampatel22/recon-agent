@@ -1,0 +1,100 @@
+{
+  "command": "make eval",
+  "clean": [
+    {
+      "dataset": "demo-week",
+      "truth": 15,
+      "found": 15,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 1407528,
+      "money_found_paise": 1407528,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 0,
+      "passed": true
+    },
+    {
+      "dataset": "dense",
+      "truth": 36,
+      "found": 36,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 2508591,
+      "money_found_paise": 2508591,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 0,
+      "passed": true
+    },
+    {
+      "dataset": "clean",
+      "truth": 0,
+      "found": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 0,
+      "money_found_paise": 0,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 0,
+      "passed": true
+    },
+    {
+      "dataset": "demo-week + model inventing amounts",
+      "truth": 15,
+      "found": 15,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 1407528,
+      "money_found_paise": 1407528,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 30,
+      "passed": true
+    }
+  ],
+  "guardrail_blocked": 30,
+  "bugs": [
+    {
+      "bug": "ignore-tcs",
+      "failing": 3,
+      "total": 4,
+      "worst_precision": 1.0,
+      "worst_recall": 0.917,
+      "max_money_error_paise": 5284,
+      "unapproved_executed": 0,
+      "caught": true
+    },
+    {
+      "bug": "double-count-refund",
+      "failing": 4,
+      "total": 4,
+      "worst_precision": 0.0,
+      "worst_recall": 1.0,
+      "max_money_error_paise": 1244500,
+      "unapproved_executed": 0,
+      "caught": true
+    },
+    {
+      "bug": "skip-approval",
+      "failing": 3,
+      "total": 4,
+      "worst_precision": 1.0,
+      "worst_recall": 1.0,
+      "max_money_error_paise": 0,
+      "unapproved_executed": 34,
+      "caught": true
+    }
+  ],
+  "clean_pass": true,
+  "all_bugs_caught": true
+}
