@@ -43,6 +43,8 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_REASONING = "none"
 # Thinking off, a two sentence answer is under 150 tokens; leave room so a reply is never cut to empty.
 DEFAULT_GEMINI_MAX_TOKENS = 800
+# Free-tier Gemini replies often take 5 to 10 seconds, so its calls get a longer timeout than 8s.
+DEFAULT_GEMINI_TIMEOUT_S = 12
 
 # Who asked for the run. Set per request by the API so the rate limit is per visitor.
 CLIENT_IP: ContextVar[str] = ContextVar("client_ip", default="local")
@@ -277,7 +279,8 @@ class LiveWriter:
         self.run_budget_s = _env_float("LIVE_RUN_BUDGET_S", 20)
         self.spent_s = 0.0
         self.http = http or httpx.Client(
-            base_url=provider.base_url, timeout=_env_float("LIVE_TIMEOUT_S", 8),
+            base_url=provider.base_url,
+            timeout=_env_float("LIVE_TIMEOUT_S", DEFAULT_GEMINI_TIMEOUT_S if provider.name == "gemini" else 8),
             headers={"Authorization": f"Bearer {provider.api_key}", **provider.headers})
 
     def _complete(self, user: str) -> str:
