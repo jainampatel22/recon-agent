@@ -233,7 +233,7 @@ class ImportedSources:
 
     def _check(self, source: str) -> None:
         if source in self.report.failed_sources:
-            raise SourceError(source, self.report.failed_sources[source], attempts=1)
+            raise SourceError(source, self.report.failed_sources[source], attempts=1, kind="bad_data")
 
     def fetch_orders(self) -> list[Order]:
         self._check("store")

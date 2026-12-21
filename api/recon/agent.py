@@ -35,6 +35,7 @@ class SourceFailure(BaseModel):
     source: str
     reason: str
     attempts: int
+    kind: str = "unknown"  # see SourceError; runs saved before v3 have no kind
 
 
 class RunState(BaseModel):

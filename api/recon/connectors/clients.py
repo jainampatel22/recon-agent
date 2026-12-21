@@ -22,20 +22,38 @@ from recon.models import (
     GatewayRefund, Order, Payment, PaymentsBundle, Payout, SettlementLine, SettlementsBundle, StoreRefund,
 )
 from recon.money import rupees_to_paise
+from recon.obs import REQUEST_ID
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
 ATTEMPTS = 3
+# Which env var holds each source's credential, so an auth failure can say what to rotate.
+CREDENTIAL_ENV = {"gateway": "GATEWAY_API_KEY"}
 
 
 class SourceError(Exception):
-    def __init__(self, source: str, reason: str, attempts: int = 1) -> None:
+    """kind: auth | client | server | timeout | connection | partial | bad_data.
+    "auth" never fixes itself, so it gets its own alert; the others may clear on the next run."""
+
+    def __init__(self, source: str, reason: str, attempts: int = 1, kind: str = "server") -> None:
         super().__init__(f"{source}: {reason}")
-        self.source, self.reason, self.attempts = source, reason, attempts
+        self.source, self.reason, self.attempts, self.kind = source, reason, attempts, kind
 
     def as_dict(self) -> dict:
-        return {"source": self.source, "reason": self.reason, "attempts": self.attempts}
+        return {"source": self.source, "reason": self.reason, "attempts": self.attempts, "kind": self.kind}
+
+
+def _client_error(source: str, path: str, r: httpx.Response, attempt: int) -> SourceError:
+    try:
+        said = str(r.json().get("detail", ""))[:120]
+    except ValueError:
+        said = r.text[:120]
+    if r.status_code in (401, 403):
+        env = CREDENTIAL_ENV.get(source, "the source credential")
+        return SourceError(source, f"credential rejected (HTTP {r.status_code} from {path}: {said}). "
+                                   f"Rotate {env} in the env file and restart the API", attempt, "auth")
+    return SourceError(source, f"HTTP {r.status_code} from {path}: {said}", attempt, "client")
 
 
 def get_with_retry(http: httpx.Client, source: str, path: str, params: dict | None = None,
@@ -43,22 +61,27 @@ def get_with_retry(http: httpx.Client, source: str, path: str, params: dict | No
                    headers: dict | None = None) -> httpx.Response:
     """GET with retries. `check` looks for partial data and returns a problem string, or None if complete."""
     delay = float(os.environ.get("SOURCE_BACKOFF_S", "0.5"))
+    # Send our request id, so the source's logs (and ours, for the mocks) join up with the run.
+    headers = {**(headers or {}), **({"X-Request-ID": REQUEST_ID.get()} if REQUEST_ID.get() else {})}
     for attempt in range(1, ATTEMPTS + 1):
         try:
             r = http.get(path, params=params, headers=headers)
             if 400 <= r.status_code < 500:  # a 4xx will not fix itself; do not retry
-                raise SourceError(source, f"HTTP {r.status_code} from {path}", attempt)
-            problem = f"HTTP {r.status_code} from {path}" if r.status_code >= 500 else (check(r) if check else None)
+                raise _client_error(source, path, r, attempt)
+            if r.status_code >= 500:
+                problem, kind = f"HTTP {r.status_code} from {path}", "server"
+            else:
+                problem, kind = (check(r) if check else None), "partial"
             if problem is None:
                 return r
         except httpx.TimeoutException:
-            problem = f"timed out on {path}"
+            problem, kind = f"timed out on {path}", "timeout"
         except httpx.TransportError as exc:
-            problem = f"connection failed on {path} ({type(exc).__name__})"
+            problem, kind = f"connection failed on {path} ({type(exc).__name__})", "connection"
         if attempt < ATTEMPTS:
             time.sleep(delay)
             delay *= 2
-    raise SourceError(source, f"{problem}, gave up after {ATTEMPTS} attempts", ATTEMPTS)
+    raise SourceError(source, f"{problem}, gave up after {ATTEMPTS} attempts", ATTEMPTS, kind)
 
 
 def _full_page(r: httpx.Response) -> str | None:
@@ -84,7 +107,7 @@ def parsing(source: str):
     try:
         yield
     except (KeyError, ValueError, TypeError, AttributeError, IndexError, ValidationError) as exc:
-        raise SourceError(source, f"bad data: {type(exc).__name__} {exc}") from exc
+        raise SourceError(source, f"bad data: {type(exc).__name__} {exc}", kind="bad_data") from exc
 
 
 def _iso_date(value: str | None) -> date | None:

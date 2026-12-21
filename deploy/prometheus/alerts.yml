@@ -15,6 +15,16 @@ groups:
             The run was saved as incomplete and money at risk from this source is not counted.
             Find the reason with: journalctl -u recon-api | grep source_failed. See docs/RUNBOOK.md.
 
+      - alert: ReconSourceCredentialRejected
+        # Added after the December drill: an expired key looked exactly like an outage.
+        # A rejected key will not fix itself with retries, so page straight away.
+        expr: increase(recon_source_failures_total{kind="auth"}[1h]) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.source }} rejected our API credential"
+          description: Rotate the key in /etc/recon-agent/recon.env, restart recon-api, run again. See docs/RUNBOOK.md.
+
       - alert: ReconRunStale
         # Runs are weekly. No run for 8 days means the schedule or the service stopped.
         expr: recon_last_run_age_seconds > 8 * 86400
