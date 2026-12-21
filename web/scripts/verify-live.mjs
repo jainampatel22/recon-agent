@@ -20,24 +20,40 @@ try {
   await page.getByRole("link", { name: "Open dashboard" }).first().click();
   await page.waitForURL(`${WEB}/app`);
   await page.getByText("Where the money is").waitFor();
+  await page.getByText(/Public demo: data resets/).waitFor({ timeout: 8000 }).catch(() => {}); // only on the public demo
   const header = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   const risk = /Money at risk ?(₹[\d,]+\.\d{2})/.exec(header)?.[1] ?? "?";
   const mode = (await page.locator("aside").first().innerText()).match(/Demo mode|live: \S+/)?.[0] ?? "?";
   const publicNote = header.includes("Public demo: data resets when the server restarts");
   step(`dashboard: money at risk ${risk}, writer badge "${mode}", public demo note ${publicNote ? "shown" : "absent"}`);
 
-  await page.getByRole("link", { name: "Marketplace commission at wrong rate" }).first().click();
-  await page.waitForURL(/\/app\/mismatches\//);
-  await page.getByText("Evidence from each source").waitFor();
-  const writtenBy = (await page.getByText("written by:").first().innerText()).replace(/\s+/g, " ").trim();
-  step(`mismatch ${decodeURIComponent(page.url().split("/").pop())}: ${writtenBy}`);
-
+  // Open mismatches from the dashboard table until one still waits for a person (a shared public demo may
+  // already have some approved by an earlier visitor).
+  const hrefs = await page.locator('main a[href^="/app/mismatches/"]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))]);
   const approve = page.getByRole("button", { name: "Approve" });
-  await approve.waitFor();
+  let opened = false;
+  for (const href of hrefs) {
+    await page.goto(`${WEB}/app`);
+    await page.getByText("Where the money is").waitFor();
+    await page.locator(`main a[href="${href}"]`).first().click();
+    await page.waitForURL(/\/app\/mismatches\//);
+    await page.getByText("Evidence from each source").waitFor();
+    await page.getByText("Drafted action").first().waitFor();
+    await page.waitForTimeout(500);
+    if (await approve.count()) {
+      opened = true;
+      break;
+    }
+  }
+  if (!opened) throw new Error("no mismatch waiting for approval");
+  const title = await page.getByRole("heading", { level: 1 }).innerText();
+  const writtenBy = (await page.getByText("written by:").first().innerText()).replace(/\s+/g, " ").trim();
+  step(`mismatch "${title}" ${decodeURIComponent(page.url().split("/").pop())}: ${writtenBy}`);
+
   await page.getByPlaceholder("Note (optional)").fill(NOTE);
   await approve.click();
   await page.getByText(/Approved by /).first().waitFor();
-  step("approved the drafted dispute");
+  step("approved the drafted action");
 
   await page.getByRole("link", { name: "Audit log" }).first().click();
   await page.waitForURL(`${WEB}/app/audit`);
