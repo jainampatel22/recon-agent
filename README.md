@@ -4,7 +4,17 @@ An operations agent that reconciles store orders, marketplace settlements and pa
 
 **Reference build for a fictional customer.** "Neelgiri Threads" and the second customer "Kesar Home Supplies" are made up. All data is seeded by a script or hand-written in this repo. No real company, user count or revenue is implied.
 
-To learn the code, start with [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). Questions I expect about it are in [docs/INTERVIEW.md](docs/INTERVIEW.md).
+To learn the code, start with [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). Questions I expect about it are in [docs/INTERVIEW.md](docs/INTERVIEW.md). To run it in production, see [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+## What changed in v3
+
+v3 is about operating it, not about the engine. The eval numbers did not change.
+
+- **Deploy kit.** `make deploy-local` builds and runs the production setup on one machine without Docker (standalone web build, uvicorn without reload, env template) and runs a smoke test. `deploy/install.sh` installs or upgrades a fresh Ubuntu VM: systemd units for the API and web, nginx in front, an env file, a nightly SQLite backup cron, release folders with a symlink, and an automatic rollback when the new release fails its readiness check. `make backup`, `make restore` and `make db-check` wrap a stdlib backup tool. [docs/RUNBOOK.md](docs/RUNBOOK.md) has install, upgrade, rollback with the restore commands I ran, health checks, and the three most likely errors.
+- **Health and readiness.** `/api/health` reports the database, the loaded config and the age of the last run. `/api/ready` checks the database is intact, writable and migrated.
+- **Observability.** One JSON log line per event with a request id, passed on to the portals. `/api/metrics` in Prometheus format: runs, run duration, mismatches, money at risk, source failures by kind, approvals pending and their age, actions executed. Alert rules in `deploy/prometheus/alerts.yml` for a failing source, a rejected credential, a stale run, approvals piling up, and the database.
+- **Incident drill.** I broke four things on purpose (gateway 500s, an expired gateway key, a locked database, a corrupt database) and wrote down what I saw in [docs/POSTMORTEM-2026-12-drill.md](docs/POSTMORTEM-2026-12-drill.md). Two real weaknesses came out of it and are fixed with tests: an expired key looked exactly like an outage, and a damaged database passed the readiness check. Also fixed: reads blocked by a held write lock (now WAL), and bare 500s for database errors (now 503 with a reason).
+- **MCP server.** `mcp/` lets an AI assistant list and read mismatches, explanations, drafted actions and the approval queue over stdio, with a read-only token. It cannot approve or execute anything. See [MCP server](#mcp-server).
 
 ## What changed in v2
 
@@ -108,6 +118,8 @@ flowchart LR
   F[Export CSVs<br/>Razorpay, Shopify,<br/>marketplace]
   UI[Next.js dashboard]
   Human((Finance reviewer))
+  MCP[MCP server<br/>read-only tools]
+  AI((AI assistant))
 
   S & G & M --> C --> T
   F -- POST /api/imports --> T
@@ -120,6 +132,7 @@ flowchart LR
   A -. every decision .-> L
   UI <--> API
   Human -- approve / reject / edit --> UI
+  AI -- stdio --> MCP -- GET /api/agent + read token --> API
 ```
 
 The plan is fixed: fetch the three sources, match, then explain and draft an action for each discrepancy. The engine owns the numbers, the writer owns the words, the approval gate owns the risk, and the customer config owns the terms. If a source fails after retries, the checks that need it are skipped and the run is saved as incomplete.
@@ -285,10 +298,10 @@ Overall: FAIL
 
 ```
 $ make test
-50 passed, 1 warning in 0.96s
+71 passed in 4.17s
 ```
 
-They cover portal money formats, rounding, each refund case, fee math to the paisa, return lines, the approval gate, edits, the audit chain tamper check, every customer config file and a broken one, the second customer, retries and give-up on timeouts, 5xx and partial pages, the outage switch, re-runs and restart against SQLite, imports with bad rows, and an API flow that proves a direct execute call on a pending dispute returns 409.
+They cover portal money formats, rounding, each refund case, fee math to the paisa, return lines, the approval gate, edits, the audit chain tamper check, every customer config file and a broken one, the second customer, retries and give-up on timeouts, 5xx and partial pages, the outage switch, re-runs and restart against SQLite, imports with bad rows, an API flow that proves a direct execute call on a pending dispute returns 409, and (v3) health, readiness, metrics, request ids, backup and restore, every drill finding (`test_drill.py`), and the MCP server over stdio (`test_mcp.py`).
 
 ### Real export files
 
@@ -323,7 +336,7 @@ Needs Python 3.11 or newer (I ran it on 3.15) and Node 22 or newer. No API key n
 make demo
 ```
 
-This creates `.venv`, installs the web app, builds it, and starts the API on http://127.0.0.1:8201 and the web app on http://localhost:3201. The landing page is at `/` and the dashboard is at http://localhost:3201/app. Ctrl-C stops both. Data is kept in `var/recon.db`; delete it to start fresh.
+This creates `.venv`, installs the web app, builds it, and starts the API on http://127.0.0.1:8201 and the web app on http://localhost:3201. Every target takes other ports: `make demo API_PORT=8202 WEB_PORT=3202` (the web build and CORS follow them). The landing page is at `/` and the dashboard is at http://localhost:3201/app. Ctrl-C stops both. Data is kept in `var/recon.db`; delete it to start fresh.
 
 To try the second customer: `RECON_CUSTOMER=kesar-home RECON_DATASET=kesar-week make demo`. To start with a source down: `RECON_OUTAGE=gateway:down make demo`, or use the switch on the Settings page.
 
@@ -336,6 +349,11 @@ make eval BUG=skip-approval    run one broken build
 make ingest DIR=fixtures/real-shapes AS_OF=2026-12-14   reconcile a folder of export CSVs
 make seed                      regenerate the datasets
 make build                     production build of the web app
+make deploy-local              production setup on this machine, with a smoke test
+make smoke                     smoke test a running deployment
+make backup / restore FILE=... / db-check    SQLite backup, restore, integrity check
+make mcp                       MCP server over stdio (needs RECON_MCP_TOKEN)
+make mcp-test                  start the MCP server and call every tool
 make screenshots               headless screenshots into docs/ (demo must be running)
 ```
 
@@ -343,15 +361,99 @@ make screenshots               headless screenshots into docs/ (demo must be run
 
 To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_API_KEY` in the environment. Amounts still come only from the engine, and any model text that quotes an unknown amount is replaced and logged.
 
+## MCP server
+
+`mcp/recon_mcp.py` is an MCP server over stdio, built on the official `mcp` Python SDK (2.4.0, installed in the venv). It gives an AI assistant five tools:
+
+| Tool | What it returns |
+|---|---|
+| `list_mismatches` | Mismatches in the latest run, filterable by kind and action status, plus whether the run was incomplete |
+| `get_mismatch` | One mismatch: expected, actual, money at risk in paise, evidence rows from each source |
+| `explain_mismatch` | The plain-language explanation with the engine's numbers behind it |
+| `draft_action` | The drafted dispute, refund or ledger flag, whether it needs approval, and where a person reviews it |
+| `list_pending_approvals` | Actions waiting for a human decision |
+
+**It does not expose approve, reject, edit, execute or "run again", on purpose.** Approving a dispute sends a claim for money to a counterparty. A named person at the customer has to own that decision, and the audit log records who it was. If an assistant could approve, the chat prompt would become the approval process, and text inside a mismatch's evidence could talk it into moving money. So assistants can look, explain and draft; approvals stay human-only in the dashboard. The API routes behind the tools (`/api/agent/*`, `api/recon/agent_api.py`) are GET only, never start a run, and a test checks both.
+
+**Auth.** The server refuses to start without `RECON_MCP_TOKEN`. The API serves `/api/agent/*` only when the bearer token matches `RECON_READ_TOKEN`, and those routes are off when that is not set. The token can only read.
+
+**Use with Claude Desktop or any MCP client** that launches stdio servers. Start the API with `RECON_READ_TOKEN` set, then add this to the client's MCP config (in Claude Desktop, `claude_desktop_config.json`), with your own paths and token:
+
+```json
+{
+  "mcpServers": {
+    "recon-agent": {
+      "command": "/path/to/recon-agent/.venv/bin/python",
+      "args": ["/path/to/recon-agent/mcp/recon_mcp.py"],
+      "env": {
+        "RECON_API_URL": "http://127.0.0.1:8201",
+        "RECON_MCP_TOKEN": "same value as RECON_READ_TOKEN on the API"
+      }
+    }
+  }
+}
+```
+
+I tested it with a test that starts the server as a subprocess and speaks MCP JSON-RPC over stdio (`initialize`, `tools/list`, `tools/call` for every tool, a wrong token, no token), and by hand against the running `make deploy-local` API on port 8202. I did not test it inside a specific desktop client.
+
+```
+$ make mcp-test
+4 passed in 2.31s
+```
+
+Against the running API, one call per tool:
+
+```
+tools: ['list_mismatches', 'get_mismatch', 'explain_mismatch', 'draft_action', 'list_pending_approvals']
+list_mismatches: run-d8c035fa complete total 15
+list_pending_approvals: 8 first missing_payout:PO-20261206 711800
+get_mismatch: missing_payout:PO-20261206 Settled payout never received 711800
+explain_mismatch: Settlement PO-20261206 is reported at ₹7,118.00, but there is no payout or UTR for it in the payout register. ₹7,118.00 has not reached the bank.
+draft_action: raise_dispute pending_approval True A person reviews this at /app/mismatches/missing_payout:PO-20261206
+```
+
+## Operating it
+
+- **Runbook:** [docs/RUNBOOK.md](docs/RUNBOOK.md). Install, upgrade, rollback, backup and restore, health checks, the three most likely errors.
+- **Metrics and alerts:** `GET /api/metrics`, rules in `deploy/prometheus/alerts.yml`, scrape config in `deploy/prometheus/prometheus.yml`.
+- **Postmortem:** [docs/POSTMORTEM-2026-12-drill.md](docs/POSTMORTEM-2026-12-drill.md).
+
+`make deploy-local` on ports 8202 and 3202, real output:
+
+```
+$ make deploy-local API_PORT=8202 WEB_PORT=3202
+== build: python deps
+== build: web (standalone, API at http://127.0.0.1:8202)
+== env: deploy/recon.env.template, local paths and ports; anything you set yourself wins
+== start: API on 127.0.0.1:8202, web on 127.0.0.1:3202 (logs in .../var/deploy-local/*.log)
+smoke test: API http://127.0.0.1:8202, web http://127.0.0.1:3202
+  ok  /api/ready {"ready":true}
+  ok  POST /api/runs complete, "discrepancies":15
+  ok  /api/health status ok, db ok, last run fresh
+  ok  /api/metrics has runs, mismatches, money at risk, approvals, db_up
+  ok  X-Request-ID echoed
+  ok  web / 200
+  ok  web /app 200
+  ok  web /app/approvals 200
+smoke test passed
+```
+
+A log line from that run:
+
+```
+{"ts": "2026-12-21T05:40:13.697+00:00", "level": "info", "event": "run_finished", "request_id": "smoke-run", "run_id": "run-91a0a621", "customer": "neelgiri-threads", "source": "portal:demo-week", "status": "complete", "mismatches": 15, "money_at_risk_paise": 1407528, "failed_sources": [], "duration_ms": 65}
+```
+
 ## Deploying at a customer
 
+- **On a VM.** `sudo bash deploy/install.sh` on Ubuntu: systemd units for the API and web, nginx on port 80 with the API and web on 127.0.0.1, `/etc/recon-agent/recon.env`, nightly backups. `sudo bash deploy/install.sh rollback` goes back one release. Details in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 - **Shape.** `docker compose up --build` starts three services: `mocks` (stand-in portals), `api`, and `web`. At a customer I delete `mocks`, write connectors for their real store, gateway and marketplace accounts, and set `MOCK_BASE_URL` (or per-connector settings) to reach them.
 - **Onboarding.** Copy a file in `config/customers/`, fill in their contract terms and approval policy, set `RECON_CUSTOMER`. The API refuses to start if a rate is missing or malformed. Compose mounts the folder read-only, so terms change without a new image.
-- **Env.** Everything is in `.env.example`: `DEMO_MODE`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `RECON_CUSTOMER`, `RECON_DB`, `SOURCE_TIMEOUT_S`, `RECON_OUTAGE`, `WEB_ORIGINS`, `NEXT_PUBLIC_API_URL`. No secrets live in the repo.
+- **Env.** Everything is in `.env.example`: `DEMO_MODE`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `RECON_CUSTOMER`, `RECON_DB`, `SOURCE_TIMEOUT_S`, `RECON_OUTAGE`, `GATEWAY_API_KEY`, `RECON_DB_BUSY_TIMEOUT_MS`, `RECON_STALE_AFTER_S`, `RECON_READ_TOKEN`, `WEB_ORIGINS`, `NEXT_PUBLIC_API_URL`. The VM version with production paths is `deploy/recon.env.template`. No secrets live in the repo.
 - **Before connectors exist.** Their finance team can drop the same CSV exports they download today into `make ingest` or the Imports page.
 - **Data residency.** Order, payment and settlement data stays inside the customer's network. In demo mode nothing leaves the machine. With OpenAI enabled, only the facts for one discrepancy (ids, formatted amounts, kind) are sent, never customer names, addresses or full exports. If that is not acceptable, keep `DEMO_MODE=1` or point the writer at a model hosted in India.
 - **Storage and audit.** Runs, actions, approvals, the outbox and the hash-chained audit log are in one SQLite file on a volume (`/data/recon.db`). Back it up with the volume, and ship audit entries to the customer's log store.
-- **Roll back.** Images are versioned. Roll back by redeploying the previous image tag; migrations are numbered files applied once at startup, and I keep them additive so a rollback needs no data change. Actions only go to an outbox, so a rollback cannot leave a half-sent dispute, and re-running the period after a rollback reuses the existing actions instead of drafting new ones.
+- **Roll back.** On a VM, `install.sh rollback`; with containers, redeploy the previous image tag; migrations are numbered files applied once at startup, and I keep them additive so a rollback needs no data change. Actions only go to an outbox, so a rollback cannot leave a half-sent dispute, and re-running the period after a rollback reuses the existing actions instead of drafting new ones.
 - **Before go-live.** Run `make eval` against a sample of the customer's last month with hand-labelled truth, and do not switch on any outbound integration until precision and recall hold on their data.
 
 ## What I would do next
@@ -366,8 +468,13 @@ To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_A
 
 ## Known gaps
 
+- `deploy/install.sh`, the systemd units, nginx and cron files were written but not run: I had no Ubuntu VM. `make deploy-local` runs the same processes natively and is what I verified.
+- The demo outage switch (`POST /api/demo/outage`) and the mock portals are still mounted in the production API. nginx blocks `/mock/`, but the switch should be off by a setting outside demo mode.
+- No Prometheus or Alertmanager ran here. A test checks every metric the alert rules use is exported; I did not watch an alert fire.
+- Backups are nightly and on the same VM. A restore loses decisions made since the last backup (they are in the JSON log, so they can be redone by hand). Ship backups off the machine at a real customer.
+- The MCP read token protects the assistant routes only. The dashboard itself still has no login.
 - The approval queue has no login. The reviewer name is a text field, and the reviewer chip in the header shows that name, not a signed-in user.
-- The Dockerfile and compose file were updated for the config folder and the database volume but not run here: there was no Docker daemon on the machine. `make demo` is what I verified.
+- The Dockerfile and compose file (now with a health check on `/api/ready`) were not run here: there was no Docker daemon on the machine. `make demo` and `make deploy-local` are what I verified.
 - The Razorpay settlements export is read and its rows counted, but not reconciled yet.
 - Shopify's orders export has one refunded total per order, so imported refunds have no per-refund date, and split refunds cannot be paired from that file alone. Category comes from the first line item's SKU prefix.
 - The marketplace format is one invented layout, not a copy of any real marketplace report. The Razorpay and Shopify samples use their real column names but are hand-written.
@@ -380,7 +487,8 @@ To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_A
 ## Repo layout
 
 ```
-api/recon/            engine, connectors, tools, guardrails, audit, imports, API
+api/recon/            engine, connectors, tools, guardrails, audit, imports, API,
+                      obs (logs), metrics, backup, agent_api (read-only routes for MCP)
 api/recon/migrations/ SQLite schema
 api/tests/            pytest
 config/customers/     one YAML per customer
@@ -391,5 +499,7 @@ fixtures/             export CSVs in real shapes, clean and with bad rows
 web/app/page.tsx      landing page
 web/app/app/          dashboard routes under /app
 web/lib/eval-latest.json  numbers written by make eval
-docs/                 HOW-IT-WORKS.md, INTERVIEW.md, screenshots
+deploy/               install.sh, run-local.sh, smoke.sh, systemd, nginx, cron, env template, prometheus/
+mcp/                  MCP server (stdio)
+docs/                 HOW-IT-WORKS.md, INTERVIEW.md, RUNBOOK.md, POSTMORTEM-2026-12-drill.md, screenshots
 ```
