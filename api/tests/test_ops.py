@@ -53,3 +53,19 @@ def test_log_lines_are_json_with_request_id():
         REQUEST_ID.reset(token)
     assert line["event"] == "run_finished" and line["request_id"] == "abc123" and line["run_id"] == "run-1"
     log("test_event", answer=42)  # must not raise
+
+
+def test_alert_rules_only_use_metrics_we_export():
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    rules = yaml.safe_load((Path(__file__).resolve().parents[2] / "deploy/prometheus/alerts.yml").read_text())
+    exprs = [r["expr"] for g in rules["groups"] for r in g["rules"]]
+    c = TestClient(app)
+    c.get("/api/runs/latest")
+    exported = {line.split("{")[0].split(" ")[0] for line in c.get("/api/metrics").text.splitlines()
+                if not line.startswith("#")}
+    used = {m for e in exprs for m in re.findall(r"recon_[a-z_]+", e)}
+    assert used and used <= exported, used - exported

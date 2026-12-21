@@ -1,0 +1,45 @@
+# Alert rules for recon-agent. Load with rule_files: [alerts.yml] in prometheus.yml.
+# Check syntax with: promtool check rules deploy/prometheus/alerts.yml
+groups:
+  - name: recon-agent
+    rules:
+      - alert: ReconSourceFailing
+        # The latest run could not load a source after its retries, so its checks were skipped.
+        expr: min by (source) (recon_source_up) == 0
+        for: 15m
+        labels:
+          severity: page
+        annotations:
+          summary: "Source {{ $labels.source }} failed in the latest reconciliation run"
+          description: >-
+            The run was saved as incomplete and money at risk from this source is not counted.
+            Find the reason with: journalctl -u recon-api | grep source_failed. See docs/RUNBOOK.md.
+
+      - alert: ReconRunStale
+        # Runs are weekly. No run for 8 days means the schedule or the service stopped.
+        expr: recon_last_run_age_seconds > 8 * 86400
+        for: 30m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "No reconciliation run for {{ $value | humanizeDuration }}"
+          description: Check the cron or scheduler that calls POST /api/runs, and /api/health.
+
+      - alert: ReconApprovalsPilingUp
+        # Disputes have a filing window. Ten waiting, or one waiting three days, needs a nudge.
+        expr: recon_approvals_pending > 10 or recon_oldest_pending_approval_age_seconds > 3 * 86400
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "{{ $value }} approvals waiting (count or oldest age in seconds)"
+          description: Ask the finance reviewer to clear /app/approvals.
+
+      - alert: ReconDatabaseUnavailable
+        expr: recon_db_up == 0 or up{job="recon-agent"} == 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: recon-agent cannot read its SQLite database, or the API is not answering
+          description: See "database is locked" and "database disk image is malformed" in docs/RUNBOOK.md.
