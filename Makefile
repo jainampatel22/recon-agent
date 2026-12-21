@@ -7,7 +7,7 @@ NEXT_PUBLIC_API_URL ?= http://127.0.0.1:$(API_PORT)
 WEB_ORIGINS ?= http://localhost:$(WEB_PORT),http://127.0.0.1:$(WEB_PORT)
 export API_PORT WEB_PORT NEXT_PUBLIC_API_URL WEB_ORIGINS
 
-.PHONY: setup test eval seed ingest api web build demo screenshots clean backup restore db-check
+.PHONY: setup test eval seed ingest api web build demo screenshots clean backup restore db-check deploy-local smoke
 
 setup: .venv/.ok web/node_modules/.ok
 
@@ -58,6 +58,15 @@ demo: setup
 	@bash -c 'cd api && $(CURDIR)/.venv/bin/uvicorn recon.main:app --host 127.0.0.1 --port $(API_PORT) & A=$$!; \
 	  cd web && node_modules/.bin/next start -p $(WEB_PORT) & W=$$!; \
 	  trap "kill $$A $$W 2>/dev/null" INT TERM EXIT; wait'
+
+# Production setup on this machine (no Docker): standalone web build, uvicorn without reload,
+# env from deploy/recon.env.template, database in var/deploy-local/. Runs the smoke test, then stays up.
+deploy-local:
+	bash deploy/run-local.sh
+
+# Smoke test any running deployment (make demo or make deploy-local).
+smoke:
+	bash deploy/smoke.sh
 
 # Needs make demo running. Set CHROMIUM_PATH to use an existing Chromium.
 screenshots: setup

@@ -1,0 +1,21 @@
+[Unit]
+Description=recon-agent API (FastAPI)
+After=network.target
+
+[Service]
+User=recon
+Group=recon
+EnvironmentFile=/etc/recon-agent/recon.env
+WorkingDirectory=/opt/recon-agent/current/api
+# One worker on purpose: runs take an in-process lock and SQLite has one writer.
+ExecStart=/opt/recon-agent/current/.venv/bin/uvicorn recon.main:app --host 127.0.0.1 --port ${API_PORT} --no-access-log --proxy-headers
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/recon-agent
+
+[Install]
+WantedBy=multi-user.target

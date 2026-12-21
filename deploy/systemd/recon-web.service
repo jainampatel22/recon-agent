@@ -1,0 +1,20 @@
+[Unit]
+Description=recon-agent web (Next.js standalone)
+After=network.target recon-api.service
+
+[Service]
+User=recon
+Group=recon
+EnvironmentFile=/etc/recon-agent/recon.env
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1
+WorkingDirectory=/opt/recon-agent/current/web/.next/standalone
+ExecStart=/bin/sh -c 'PORT=${WEB_PORT} exec /usr/bin/node server.js'
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,3 @@
+# /etc/cron.d/recon-backup: nightly SQLite backup at 01:30 server time, keep 14.
+SHELL=/bin/sh
+30 1 * * * recon set -a; . /etc/recon-agent/recon.env; cd /opt/recon-agent/current/api && /opt/recon-agent/current/.venv/bin/python -m recon.backup create --db "$RECON_DB" --dir "$RECON_BACKUP_DIR" --keep 14 >> /var/log/recon-agent/backup.log 2>&1
