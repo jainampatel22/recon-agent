@@ -7,11 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
-# Ports from the caller win over the env template, which is sourced later.
-CALLER_API_PORT="${API_PORT:-8201}"
-CALLER_WEB_PORT="${WEB_PORT:-3201}"
-API_PORT="$CALLER_API_PORT"
-WEB_PORT="$CALLER_WEB_PORT"
+API_PORT="${API_PORT:-8201}"
+WEB_PORT="${WEB_PORT:-3201}"
 DATA="${RECON_DATA_DIR:-$ROOT/var/deploy-local}"
 
 for port in "$API_PORT" "$WEB_PORT"; do
@@ -32,14 +29,12 @@ rm -rf web/.next/standalone/.next/static web/.next/standalone/public
 cp -r web/.next/static web/.next/standalone/.next/static
 cp -r web/public web/.next/standalone/public
 
-echo "== env: deploy/recon.env.template with local paths and ports"
+echo "== env: deploy/recon.env.template, local paths and ports; anything you set yourself wins"
 mkdir -p "$DATA/backups"
-set -a
-# shellcheck disable=SC1091
-. deploy/recon.env.template
-set +a
-API_PORT="$CALLER_API_PORT"
-WEB_PORT="$CALLER_WEB_PORT"
+while IFS='=' read -r key value; do
+  case "$key" in ''|\#*) continue ;; esac
+  [ -n "${!key+x}" ] || export "$key=$value"
+done < deploy/recon.env.template
 export API_PORT WEB_PORT RECON_DB="$DATA/recon.db" RECON_BACKUP_DIR="$DATA/backups" \
   MOCK_BASE_URL="http://127.0.0.1:$API_PORT/mock" \
   WEB_ORIGINS="http://localhost:$WEB_PORT,http://127.0.0.1:$WEB_PORT"
