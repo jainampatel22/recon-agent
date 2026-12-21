@@ -44,7 +44,7 @@ Today one process runs one reconciliation at a time (`RUN_LOCK` in `api/recon/ma
 
 ### 9. How do you know the engine is right?
 
-Three layers. Unit tests (`api/tests/`, 50 tests) cover money parsing, rounding, refund pairing, fee math and the approval gate. The dev eval has four seeded datasets whose truth is written by the generator from the deltas it injects, not by the engine. The blind set has 12 cases written by someone who never saw the code. It scored 6/12 on the first run; the fixes it pushed are general (duplicate store orders, captured payment for a cancelled order, combined payouts, split refunds) and it now scores 12/12. Three deliberately broken builds (`make eval BUG=...`) must each fail the eval, and do.
+Three layers. Unit tests (`api/tests/`, 50 tests) cover money parsing, rounding, refund pairing, fee math and the approval gate. The dev eval has three generated datasets whose truth is written by the generator from the deltas it injects (not by the engine), plus a small hand-written week for the second customer. The blind set has 12 cases written by someone who never saw the code. It scored 6/12 on the first run; the fixes it pushed are general (duplicate store orders, captured payment for a cancelled order, combined payouts, split refunds) and it now scores 12/12. Three deliberately broken builds (`make eval BUG=...`) must each fail the eval, and do.
 
 ### 10. What did the blind set teach you?
 
