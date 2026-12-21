@@ -211,4 +211,3 @@ def call_tool(ctx: RunContext, name: str, args: dict | None = None) -> BaseModel
     ctx.audit.append(actor="agent", event="tool_call", run_id=ctx.run_id, tool=name, input=parsed.model_dump(),
                      output=tool.summarize(out), duration_ms=int((time.perf_counter() - started) * 1000))
     return out
-
