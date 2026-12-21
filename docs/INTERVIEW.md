@@ -10,6 +10,8 @@ Matching is deterministic and the answer has to be right to the paisa. `api/reco
 
 Two ways. `draft_action` takes only a discrepancy id (`DiscrepancyArgs` in `api/recon/tools.py`), so there is no amount parameter to fill in; the amount is copied from the engine's result. Second, `guardrails.check_text_amounts` reads every rupee amount in the model's text and checks it against the amounts the tools produced for that mismatch. If one is unknown, the text is replaced by a template and a guardrail entry goes to the audit log. The eval has a writer that invents amounts on purpose; 30 of its outputs were blocked and the money error stayed at 0.
 
+With a real model it does happen, rarely. I ran the dev and blind sets with `gemini-3.5-flash-lite` writing all the text: 2 of 120 replies quoted an amount no tool produced. One rounded ₹991.48 to ₹1,000.00, the other wrote ₹351.39 for ₹318.39. Both read like fine sentences. The guardrail blocked both, so 0 reached a user, and a test replays the second one offline.
+
 Weak spot: a bare number like `1299.00` with no rupee sign or comma grouping is not caught.
 
 ### 3. What happens when a source is down?
@@ -44,7 +46,7 @@ Today one process runs one reconciliation at a time (`RUN_LOCK` in `api/recon/ma
 
 ### 9. How do you know the engine is right?
 
-Three layers. Unit tests (`api/tests/`, 84 tests) cover money parsing, rounding, refund pairing, fee math and the approval gate. The dev eval has three generated datasets whose truth is written by the generator from the deltas it injects (not by the engine), plus a small hand-written week for the second customer. The blind set has 12 cases written by someone who never saw the code. It scored 6/12 on the first run; the fixes it pushed are general (duplicate store orders, captured payment for a cancelled order, combined payouts, split refunds) and it now scores 12/12. Three deliberately broken builds (`make eval BUG=...`) must each fail the eval, and do.
+Three layers. Unit tests (`api/tests/`, 91 tests) cover money parsing, rounding, refund pairing, fee math and the approval gate. The dev eval has three generated datasets whose truth is written by the generator from the deltas it injects (not by the engine), plus a small hand-written week for the second customer. The blind set has 12 cases written by someone who never saw the code. It scored 6/12 on the first run; the fixes it pushed are general (duplicate store orders, captured payment for a cancelled order, combined payouts, split refunds) and it now scores 12/12. Three deliberately broken builds (`make eval BUG=...`) must each fail the eval, and do.
 
 ### 10. What did the blind set teach you?
 
