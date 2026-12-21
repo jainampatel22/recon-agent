@@ -1,0 +1,14 @@
+.venv
+var
+web
+docs
+deploy
+mcp
+evals/results
+**/__pycache__
+**/.pytest_cache
+api/tests
+*.png
+.env
+.env.local
+.vercel
