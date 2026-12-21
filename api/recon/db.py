@@ -31,6 +31,16 @@ class Db:
                     self.conn.executescript("BEGIN;" + f.read_text() +
                                             f";INSERT INTO schema_migrations VALUES ('{f.name}');COMMIT;")
 
+    def pending_migrations(self) -> list[str]:
+        done = {r["name"] for r in self.all("SELECT name FROM schema_migrations")}
+        return [f.name for f in sorted(MIGRATIONS.glob("*.sql")) if f.name not in done]
+
+    def check_writable(self) -> None:
+        """Take and release the write lock. Raises sqlite3.OperationalError if another process holds it."""
+        with self.lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            self.conn.execute("ROLLBACK")
+
     def all(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         with self.lock:
             return self.conn.execute(sql, params).fetchall()

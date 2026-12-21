@@ -8,14 +8,17 @@ SQLite database (RECON_DB). Both fail loudly if something is wrong.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import sqlite3
 import threading
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from recon.actions import ActionStore
@@ -28,7 +31,9 @@ from recon.db import Db
 from recon.guardrails import GuardrailError
 from recon.imports import ImportReport, import_and_run, load_import_files
 from recon.llm import llm_mode
+from recon import metrics
 from recon.models import KIND_LABELS
+from recon.obs import REQUEST_ID, Timer, log, new_request_id, setup_logging
 
 ROOT = Path(__file__).resolve().parents[2]
 DATASET = os.environ.get("RECON_DATASET", "demo-week")
@@ -36,7 +41,10 @@ DATASET_DIR = ROOT / "evals" / "datasets" / DATASET
 PORT = int(os.environ.get("API_PORT", "8201"))
 MOCK_BASE_URL = os.environ.get("MOCK_BASE_URL", f"http://127.0.0.1:{PORT}/mock")
 SOURCE_TIMEOUT_S = float(os.environ.get("SOURCE_TIMEOUT_S", "3"))
+# Weekly runs: a run older than 8 days means the schedule stopped.
+STALE_AFTER_S = int(os.environ.get("RECON_STALE_AFTER_S", str(8 * 86400)))
 
+setup_logging()
 CONFIG = load_customer()  # fails fast at startup if the customer file is missing or invalid
 DB = Db(os.environ.get("RECON_DB", str(ROOT / "var" / "recon.db")))
 AUDIT = AuditLog(DB)
@@ -51,6 +59,28 @@ app.add_middleware(
 )
 MOCK_APP = create_mock_app(DATASET_DIR)
 app.mount("/mock", MOCK_APP)
+QUIET_PATHS = {"/api/metrics", "/api/health", "/api/ready"}  # scraped every few seconds; log only failures
+HTTP_REQUESTS: dict[str, int] = {}
+
+
+@app.middleware("http")
+async def request_log(request: Request, call_next):
+    rid = new_request_id(request.headers.get("x-request-id"))
+    token = REQUEST_ID.set(rid)
+    timer = Timer()
+    try:
+        response = await call_next(request)
+    except Exception:
+        log("request_failed", logging.ERROR, exc_info=True, method=request.method, path=request.url.path)
+        response = JSONResponse({"detail": "internal error", "request_id": rid}, status_code=500)
+    response.headers["X-Request-ID"] = rid
+    code = str(response.status_code)
+    HTTP_REQUESTS[code] = HTTP_REQUESTS.get(code, 0) + 1
+    if request.url.path not in QUIET_PATHS or response.status_code >= 400:
+        log("request", logging.WARNING if response.status_code >= 500 else logging.INFO,
+            method=request.method, path=request.url.path, status=response.status_code, duration_ms=timer.ms)
+    REQUEST_ID.reset(token)
+    return response
 
 
 def _portal_as_of() -> date:
@@ -125,8 +155,43 @@ class Outage(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "llm_mode": llm_mode(), "dataset": f"portal:{DATASET}", "customer": CONFIG.slug,
+    """Is the service alive and is the data fresh. 503 only when the database cannot be read."""
+    db, last_run = "ok", None
+    try:
+        row = DB.one("SELECT id, status, started_at FROM runs WHERE customer = ? "
+                     "ORDER BY started_at DESC, rowid DESC LIMIT 1", (CONFIG.slug,))
+    except sqlite3.Error as exc:
+        db, row = f"error: {exc}", None
+    if row:
+        age = int((datetime.now(timezone.utc) - datetime.fromisoformat(row["started_at"])).total_seconds())
+        last_run = {"run_id": row["id"], "status": row["status"], "started_at": row["started_at"],
+                    "age_s": age, "stale": age > STALE_AFTER_S}
+    degraded = last_run is None or last_run["stale"] or last_run["status"] != "complete"
+    status = "down" if db != "ok" else "degraded" if degraded else "ok"
+    body = {"status": status, "checks": {"db": db, "config": f"config/customers/{CONFIG.slug}.yaml",
+                                         "last_run": last_run},
+            "llm_mode": llm_mode(), "dataset": f"portal:{DATASET}", "customer": CONFIG.slug,
             "customer_name": CONFIG.name, "outage": MOCK_APP.state.outage, "recon_bug": os.environ.get("RECON_BUG")}
+    return JSONResponse(body, status_code=503 if status == "down" else 200)
+
+
+@app.get("/api/ready")
+def ready():
+    """Can this process take traffic: database writable and every migration applied."""
+    try:
+        DB.check_writable()
+        pending = DB.pending_migrations()
+    except sqlite3.Error as exc:
+        return JSONResponse({"ready": False, "reason": f"database: {exc}"}, status_code=503)
+    if pending:
+        return JSONResponse({"ready": False, "reason": f"migrations not applied: {pending}"}, status_code=503)
+    return {"ready": True}
+
+
+@app.get("/api/metrics", response_class=PlainTextResponse)
+def prometheus_metrics():
+    return PlainTextResponse(metrics.render(DB, CONFIG.slug, HTTP_REQUESTS),
+                             media_type="text/plain; version=0.0.4")
 
 
 @app.get("/api/config")

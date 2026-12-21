@@ -10,6 +10,7 @@ depends on it is reported as money at risk.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -23,6 +24,7 @@ from recon.connectors.clients import SourceError
 from recon.db import Db
 from recon.llm import Writer, make_writer
 from recon.models import MatchResult, PaymentsBundle, SettlementsBundle
+from recon.obs import Timer, log
 from recon.tools import Explanation, RunContext, Sources, call_tool
 
 # Which check groups each source feeds. Orders feed everything.
@@ -46,6 +48,7 @@ class RunState(BaseModel):
     failed_sources: list[SourceFailure]
     result: MatchResult
     explanations: dict[str, Explanation]
+    duration_ms: int | None = None  # missing on runs saved before v3
 
     @property
     def scope(self) -> str:
@@ -58,6 +61,7 @@ def scope_for(customer: str, source: str, as_of: date) -> str:
 
 def run_agent(sources: Sources, as_of: date, config: CustomerConfig, audit: AuditLog, actions: ActionStore,
               writer: Writer | None = None) -> RunState:
+    timer = Timer()
     writer = writer or make_writer(config.name)
     run_id = f"run-{uuid.uuid4().hex[:8]}"
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -74,6 +78,7 @@ def run_agent(sources: Sources, as_of: date, config: CustomerConfig, audit: Audi
             call_tool(ctx, tool)
         except SourceError as exc:
             failures.append(SourceFailure(**exc.as_dict()))
+            log("source_failed", logging.WARNING, run_id=run_id, **exc.as_dict())
     ctx.orders = ctx.orders or []
     ctx.payments = ctx.payments or PaymentsBundle(payments=[], refunds=[])
     ctx.settlements = ctx.settlements or SettlementsBundle(lines=[], payouts=[])
@@ -94,12 +99,15 @@ def run_agent(sources: Sources, as_of: date, config: CustomerConfig, audit: Audi
 
     state = RunState(run_id=run_id, customer=config.slug, source=sources.label, as_of=as_of, started_at=started,
                      writer=writer.name, status="incomplete" if failures else "complete", failed_sources=failures,
-                     result=result, explanations=ctx.explanations)
+                     result=result, explanations=ctx.explanations, duration_ms=timer.ms)
     save_run(audit.db, state)
     audit.append(actor="agent", event="run_finished", run_id=run_id,
                  output={"status": state.status, "discrepancies": len(result.discrepancies),
                          "money_at_risk_paise": result.money_at_risk_paise,
                          "orders_unchecked": result.orders_unchecked})
+    log("run_finished", run_id=run_id, customer=config.slug, source=sources.label, status=state.status,
+        mismatches=len(result.discrepancies), money_at_risk_paise=result.money_at_risk_paise,
+        failed_sources=[f.source for f in failures], duration_ms=state.duration_ms)
     return state
 
 
