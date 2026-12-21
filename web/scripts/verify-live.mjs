@@ -3,6 +3,7 @@
 //   WEB_URL=https://recon-agent-eosin.vercel.app node scripts/verify-live.mjs
 // CHROMIUM_PATH points Playwright at an existing Chromium if its own download is missing.
 // SHOT=path.png saves a screenshot of the audit log at the end.
+// LIVE_RUN=1 also presses Run again and checks the live model wrote the run (the sidebar shows "live: <model>").
 import { chromium } from "playwright";
 
 const WEB = (process.env.WEB_URL ?? `http://localhost:${process.env.WEB_PORT ?? 3201}`).replace(/\/$/, "");
@@ -26,6 +27,18 @@ try {
   const mode = (await page.locator("aside").first().innerText()).match(/Demo mode|live: \S+/)?.[0] ?? "?";
   const publicNote = header.includes("Public demo: data resets when the server restarts");
   step(`dashboard: money at risk ${risk}, writer badge "${mode}", public demo note ${publicNote ? "shown" : "absent"}`);
+
+  if (process.env.LIVE_RUN === "1") {
+    if (!mode.startsWith("live: ")) throw new Error(`expected a live writer badge, got "${mode}"`);
+    await page.getByRole("button", { name: "Run again" }).click();
+    await page.getByRole("button", { name: "Running" }).waitFor({ state: "detached", timeout: 90000 });
+    const sub = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    const by = /explanations by (.+?) · (run-\w+)/.exec(sub);
+    if (!by || !by[1].startsWith("live: ")) throw new Error(`run was not written by a live model: ${by?.[1] ?? "?"}`);
+    const riskAfter = /Money at risk ?(₹[\d,]+\.\d{2})/.exec(sub)?.[1] ?? "?";
+    step(`Run again: ${by[2]} explanations by ${by[1]}, money at risk ${riskAfter} (engine, same as before: ${riskAfter === risk})`);
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(/\.png$/, "-live-run.png") });
+  }
 
   // Open mismatches from the dashboard table until one still waits for a person (a shared public demo may
   // already have some approved by an earlier visitor).
