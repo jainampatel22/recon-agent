@@ -27,6 +27,7 @@ import {
   Bot,
 } from "lucide-react";
 import { EVALS } from "@/lib/evals";
+import { LIVE_URL } from "@/lib/api";
 import { FadeUp } from "@/components/landing/FadeUp";
 import { CodeTabs } from "@/components/landing/CodeTabs";
 import { Architecture } from "@/components/landing/Architecture";
@@ -35,7 +36,7 @@ import { BlindBeforeAfter, BugTable, CleanTable } from "@/components/EvalTables"
 const GITHUB = "https://github.com/jainampatel22";
 const LINKEDIN = "https://www.linkedin.com/in/pateljainam";
 
-const STACK = ["Next.js", "TypeScript", "Tailwind CSS", "FastAPI", "Python", "pydantic", "httpx", "SQLite", "PyYAML", "uvicorn", "pytest", "OpenAI (optional)", "Playwright", "Docker Compose", "systemd", "nginx", "Prometheus", "MCP Python SDK"];
+const STACK = ["Next.js", "TypeScript", "Tailwind CSS", "FastAPI", "Python", "pydantic", "httpx", "SQLite", "PyYAML", "uvicorn", "pytest", "OpenRouter or OpenAI (optional)", "Playwright", "Docker Compose", "systemd", "nginx", "Prometheus", "MCP Python SDK"];
 
 const KINDS = [
   "Prepaid order with no captured payment",
@@ -92,6 +93,10 @@ export default function Landing() {
         <p className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-2 px-4 py-2 text-center text-xs text-body sm:text-[13px]">
           <span className="hidden text-iris sm:inline" aria-hidden>✦</span>
           Reference build for a fictional customer · runs offline in demo mode ·
+          <a href={LIVE_URL} className="font-medium text-iris-700 underline underline-offset-4 hover:text-ink">
+            Live demo
+          </a>
+          ·
           <a href="#evals" className="font-medium text-iris-700 underline underline-offset-4 hover:text-ink">
             See the evals
           </a>
@@ -308,7 +313,7 @@ export default function Landing() {
             <div className="card h-full p-7">
               <IconBadge icon={MessageSquareText} />
               <h3 className="mt-5 text-lg font-medium">Explain in plain words</h3>
-              <p className="mt-2 text-[15px] leading-7 text-body">OpenAI, or a rule-based writer in demo mode, explains each mismatch. Any amount it quotes must come from the tools.</p>
+              <p className="mt-2 text-[15px] leading-7 text-body">A model through OpenRouter, or a rule-based writer in demo mode, explains each mismatch. Any amount it quotes must come from the tools.</p>
               <div className="mt-5 rounded-xl rounded-tl-sm border border-line bg-canvas p-3 text-xs leading-5 text-body">
                 Commission was charged above the contracted rate for this category.
                 <div className="mt-1.5 font-mono text-[10.5px] text-muted">written by: demo · amounts checked</div>
@@ -447,7 +452,7 @@ export default function Landing() {
             <h2 className="mt-4 text-[34px] font-normal leading-[1.1] sm:text-[44px]">
               One command, <span className="serif-accent">no key</span>
             </h2>
-            <p className="mt-4 text-base leading-7 text-body">Demo mode uses a rule-based writer, so a reviewer can clone it and run it offline. The eval runs the same way in CI. Set DEMO_MODE=0 and OPENAI_API_KEY to let OpenAI write the words. The amounts still come only from the engine.</p>
+            <p className="mt-4 text-base leading-7 text-body">Demo mode uses a rule-based writer, so a reviewer can clone it and run it offline. The eval runs the same way in CI. Set OPENROUTER_API_KEY (or OPENAI_API_KEY) to let a live model write the words, behind a rate limit and a daily cap. The amounts still come only from the engine.</p>
             <Link href="/app" className="btn-primary mt-8">
               Open dashboard <ArrowRight size={16} />
             </Link>
