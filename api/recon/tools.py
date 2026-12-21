@@ -7,7 +7,7 @@ always copied from the engine's result for that discrepancy.
 from __future__ import annotations
 
 import time
-import uuid
+import hashlib
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any, Callable, Protocol
@@ -170,6 +170,12 @@ def _explain(ctx: RunContext, args: DiscrepancyArgs) -> Explanation:
     return exp
 
 
+def action_id(scope: str, discrepancy_id: str) -> str:
+    """One action per discrepancy per scope, so the id is derived from both. The same seed run on two
+    serverless instances then gives the same ids, and an approval can land on either one."""
+    return "act-" + hashlib.sha256(f"{scope}|{discrepancy_id}".encode()).hexdigest()[:10]
+
+
 def _draft(ctx: RunContext, args: DiscrepancyArgs) -> Action:
     d = ctx.discrepancy(args.discrepancy_id)
     action_type, counterparty = ACTION_FOR_KIND[d.kind]
@@ -182,7 +188,7 @@ def _draft(ctx: RunContext, args: DiscrepancyArgs) -> Action:
     if writeoff:
         reason = f"within write-off tolerance of {ctx.config.writeoff_tolerance_paise} paise: ledger note, no dispute"
     return Action(
-        id=f"act-{uuid.uuid4().hex[:8]}", run_id=ctx.run_id, scope=ctx.scope, discrepancy_id=d.id, type=action_type,
+        id=action_id(ctx.scope, d.id), run_id=ctx.run_id, scope=ctx.scope, discrepancy_id=d.id, type=action_type,
         counterparty=counterparty, amount_paise=amount, amount_source="engine:money_at_risk",
         message=message, message_source=source, requires_approval=needs, approval_reason=reason,
         status="pending_approval" if needs else "drafted",

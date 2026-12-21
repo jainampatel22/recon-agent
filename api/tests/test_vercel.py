@@ -33,3 +33,30 @@ def test_vercel_mode_uses_tmp_and_seeds_on_cold_start():
     assert got["public_demo"] is True and got["status"] == "ok"  # the seed run exists before the first request
     assert got["llm"] == {"mode": "demo", "provider": None, "model": None}
     assert got["writer"] == "demo" and got["mismatches"] == 15 and got["risk"] == 1407528
+
+
+def test_two_instances_seed_the_same_action_ids():
+    """Each serverless instance has its own /tmp database. Stable action ids let an approval land on any of them."""
+    from datetime import date
+
+    from fastapi.testclient import TestClient
+
+    from conftest import DATASETS
+    from recon.actions import ActionStore
+    from recon.agent import run_agent
+    from recon.audit import AuditLog
+    from recon.config import load_customer
+    from recon.connectors.clients import PortalSources
+    from recon.connectors.mock_services import create_mock_app
+    from recon.llm import TemplateWriter
+
+    config = load_customer("neelgiri-threads")
+    ids = []
+    for _ in range(2):
+        audit = AuditLog()
+        store = ActionStore(audit, config)
+        with TestClient(create_mock_app(DATASETS / "demo-week")) as http:
+            run = run_agent(PortalSources(http, "portal:demo-week"), date(2026, 12, 14), config, audit, store,
+                            TemplateWriter(config.name))
+        ids.append(sorted(a.id for a in store.all(run.scope)))
+    assert len(ids[0]) == 15 and ids[0] == ids[1]
