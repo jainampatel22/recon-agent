@@ -44,8 +44,8 @@ def test_openrouter_key_switches_to_openrouter_with_default_model(env):
     assert p.headers == {"HTTP-Referer": "https://recon.example", "X-Title": "recon-agent"}
     assert llm_mode() == "live: openai/gpt-4o-mini"
     assert "sk-or-test" not in repr(p)
-    env.setenv("OPENROUTER_MODEL", "anthropic/claude-haiku")
-    assert live_provider().model == "anthropic/claude-haiku"
+    env.setenv("OPENROUTER_MODEL", "meta-llama/llama-3.1-8b-instruct")
+    assert live_provider().model == "meta-llama/llama-3.1-8b-instruct"
 
 
 def test_openai_key_still_works_and_openrouter_wins_when_both(env):
