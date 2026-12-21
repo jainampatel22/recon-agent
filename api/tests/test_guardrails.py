@@ -72,7 +72,9 @@ def test_audit_chain_detects_tampering():
     audit.append(actor="agent", event="tool_call", tool="match", output={"money_at_risk_paise": 10})
     audit.append(actor="agent", event="tool_call", tool="explain_mismatch")
     assert audit.verify()
-    audit.entries[0].output["money_at_risk_paise"] = 1
+    row = audit.db.one("SELECT data FROM audit WHERE seq = 1")
+    audit.db.run("UPDATE audit SET data = ? WHERE seq = 1",
+                 (row["data"].replace('"money_at_risk_paise":10', '"money_at_risk_paise":1'),))
     assert not audit.verify()
 
 

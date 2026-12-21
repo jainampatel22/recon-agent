@@ -30,38 +30,47 @@ class AuditEntry(BaseModel):
 
 
 class AuditLog:
-    """Entries live in the audit table. They are also kept in memory so verify() is cheap."""
+    """Entries live in the audit table. Appends take a write lock on the database, so the
+    API and the ingest CLI can both write to the same chain without breaking it."""
 
     def __init__(self, db: Db | None = None) -> None:
         self.db = db or Db()
-        self.entries = [AuditEntry.model_validate_json(r["data"])
-                        for r in self.db.all("SELECT data FROM audit ORDER BY seq")]
+
+    @property
+    def entries(self) -> list[AuditEntry]:
+        return [AuditEntry.model_validate_json(r["data"]) for r in self.db.all("SELECT data FROM audit ORDER BY seq")]
 
     def append(self, *, actor: str, event: str, run_id: str | None = None, tool: str | None = None,
                input: dict | None = None, output: dict | None = None, detail: str | None = None,
                duration_ms: int | None = None) -> AuditEntry:
         with self.db.lock:
-            prev = self.entries[-1].hash if self.entries else "0" * 64
-            body = {
-                "seq": len(self.entries) + 1,
-                "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-                "run_id": run_id, "actor": actor, "event": event, "tool": tool,
-                "input": input, "output": output, "detail": detail, "duration_ms": duration_ms,
-                "prev_hash": prev,
-            }
-            digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
-            entry = AuditEntry(**body, hash=digest)
-            self.db.run("INSERT INTO audit (seq, data) VALUES (?, ?)", (entry.seq, entry.model_dump_json()))
-            self.entries.append(entry)
+            self.db.run("BEGIN IMMEDIATE")
+            try:
+                last = self.db.one("SELECT seq, data FROM audit ORDER BY seq DESC LIMIT 1")
+                body = {
+                    "seq": last["seq"] + 1 if last else 1,
+                    "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                    "run_id": run_id, "actor": actor, "event": event, "tool": tool,
+                    "input": input, "output": output, "detail": detail, "duration_ms": duration_ms,
+                    "prev_hash": AuditEntry.model_validate_json(last["data"]).hash if last else "0" * 64,
+                }
+                entry = AuditEntry(**body, hash=_digest(body))
+                self.db.run("INSERT INTO audit (seq, data) VALUES (?, ?)", (entry.seq, entry.model_dump_json()))
+                self.db.run("COMMIT")
+            except Exception:
+                self.db.run("ROLLBACK")
+                raise
             return entry
 
     def verify(self) -> bool:
         prev = "0" * 64
         for e in self.entries:
             body = e.model_dump(exclude={"hash"})
-            if body["prev_hash"] != prev:
-                return False
-            if hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest() != e.hash:
+            if body["prev_hash"] != prev or _digest(body) != e.hash:
                 return False
             prev = e.hash
         return True
+
+
+def _digest(body: dict) -> str:
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
