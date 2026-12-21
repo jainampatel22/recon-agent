@@ -257,7 +257,9 @@ def main() -> int:
         scores = run_suite()
         print(f"RECON_BUG={args.bug}\n")
         print(table(scores))
-        ok = all(s.passed for s in scores)
+        blind = blind_suite()
+        print("\n" + blind_table(blind).splitlines()[-1].strip())
+        ok = all(s.passed for s in scores) and blind["passed"] == blind["total"]
         print(f"\nOverall: {'PASS' if ok else 'FAIL'}")
         return 0 if ok else 1
 
