@@ -68,3 +68,65 @@ def test_other_4xx_is_a_client_failure():
     with pytest.raises(SourceError) as err:
         get_with_retry(http, "store", "/p")
     assert err.value.kind == "client"
+
+
+# ---- database: locked by another process, and damaged on disk ----
+
+import sqlite3  # noqa: E402
+
+from recon.db import DatabaseCorrupt, Db  # noqa: E402
+
+
+def test_dashboard_keeps_reading_while_another_process_holds_the_write_lock():
+    from recon.main import DB, app
+    c = TestClient(app)
+    c.get("/api/runs/latest")
+    other = sqlite3.connect(DB.path, isolation_level=None)
+    other.execute("BEGIN EXCLUSIVE")  # e.g. a CLI import or a stuck admin session
+    try:
+        assert c.get("/api/runs/latest").status_code == 200   # WAL: readers are not blocked
+        assert c.get("/api/health").status_code == 200
+        ready = c.get("/api/ready")
+        assert ready.status_code == 503 and "locked" in ready.json()["reason"]
+        run = c.post("/api/runs", json={"source": "portal"}, headers={"X-Request-ID": "drill-lock"})
+        assert run.status_code == 503  # a clear, retryable answer instead of a bare 500
+        assert "database busy" in run.json()["detail"] and run.headers["retry-after"] == "10"
+        assert run.json()["request_id"] == "drill-lock"
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    assert c.get("/api/ready").status_code == 200
+
+
+def test_a_damaged_database_is_refused_at_startup(tmp_path):
+    path = tmp_path / "recon.db"
+    db = Db(path)
+    AuditLog(db).append(actor="system", event="seed")
+    for i in range(50):  # enough rows to span several pages
+        AuditLog(db).append(actor="system", event="seed", detail="x" * 500)
+    db.conn.close()
+    data = bytearray(path.read_bytes())
+    data[4096 * 2:4096 * 4] = bytes((i * 7) % 251 for i in range(4096 * 2))
+    path.write_bytes(data)
+    with pytest.raises(DatabaseCorrupt, match="RUNBOOK"):
+        Db(path)
+
+
+def test_ready_fails_when_the_file_is_damaged_after_start(monkeypatch):
+    from recon import main
+    monkeypatch.setattr(main.DB, "integrity", lambda: "database disk image is malformed")
+    r = TestClient(main.app).get("/api/ready")
+    assert r.status_code == 503 and "damaged" in r.json()["reason"]
+
+
+def test_human_decisions_are_mirrored_to_the_json_log(caplog):
+    import logging
+
+    from recon.obs import LOGGER
+    LOGGER.propagate = True  # let caplog see the records
+    try:
+        with caplog.at_level(logging.INFO, logger="recon"):
+            AuditLog().append(actor="human:asha", event="approval", output={"action_id": "act-1"})
+    finally:
+        LOGGER.propagate = False
+    assert any(getattr(r, "event", "") == "audit" and r.fields["audit_event"] == "approval" for r in caplog.records)

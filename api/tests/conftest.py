@@ -13,6 +13,7 @@ _DB.unlink(missing_ok=True)
 os.environ["RECON_DB"] = str(_DB)
 os.environ["SOURCE_BACKOFF_S"] = "0"
 os.environ["DEMO_MODE"] = "1"
+os.environ["RECON_DB_BUSY_TIMEOUT_MS"] = "300"  # keep the locked-database tests fast
 warnings.filterwarnings("ignore")
 
 DATASETS = API.parent / "evals" / "datasets"

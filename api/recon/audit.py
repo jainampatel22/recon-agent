@@ -12,6 +12,11 @@ from typing import Any
 from pydantic import BaseModel
 
 from recon.db import Db
+from recon.obs import log
+
+# Human decisions and executions also go to the JSON log, so a copy survives outside the
+# database if it ever has to be restored from an older backup (drill finding).
+MIRRORED = {"approval", "rejection", "edit", "execution", "demo_switch"}
 
 
 class AuditEntry(BaseModel):
@@ -60,7 +65,10 @@ class AuditLog:
             except Exception:
                 self.db.run("ROLLBACK")
                 raise
-            return entry
+        if event in MIRRORED:
+            log("audit", seq=entry.seq, audit_event=event, actor=actor, run_id=run_id, output=output,
+                hash=entry.hash)
+        return entry
 
     def verify(self) -> bool:
         prev = "0" * 64

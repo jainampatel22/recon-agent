@@ -27,7 +27,7 @@ from recon.audit import AuditLog
 from recon.config import list_customers, load_customer
 from recon.connectors.clients import PortalSources
 from recon.connectors.mock_services import MODES, SOURCES, create_mock_app
-from recon.db import Db
+from recon.db import DatabaseCorrupt, Db
 from recon.guardrails import GuardrailError
 from recon.imports import ImportReport, import_and_run, load_import_files
 from recon.llm import llm_mode
@@ -46,7 +46,11 @@ STALE_AFTER_S = int(os.environ.get("RECON_STALE_AFTER_S", str(8 * 86400)))
 
 setup_logging()
 CONFIG = load_customer()  # fails fast at startup if the customer file is missing or invalid
-DB = Db(os.environ.get("RECON_DB", str(ROOT / "var" / "recon.db")))
+try:
+    DB = Db(os.environ.get("RECON_DB", str(ROOT / "var" / "recon.db")))
+except DatabaseCorrupt as exc:
+    log("db_corrupt", logging.CRITICAL, error=str(exc))
+    raise SystemExit(3)
 AUDIT = AuditLog(DB)
 ACTIONS = ActionStore(AUDIT, CONFIG)
 RUN_LOCK = threading.RLock()
@@ -70,6 +74,14 @@ async def request_log(request: Request, call_next):
     timer = Timer()
     try:
         response = await call_next(request)
+    except sqlite3.OperationalError as exc:  # locked or busy: someone else holds the write lock
+        log("db_busy", logging.ERROR, method=request.method, path=request.url.path, error=str(exc))
+        response = JSONResponse({"detail": f"database busy ({exc}), try again shortly", "request_id": rid},
+                                status_code=503, headers={"Retry-After": "10"})
+    except sqlite3.DatabaseError as exc:
+        log("db_error", logging.ERROR, method=request.method, path=request.url.path, error=str(exc))
+        response = JSONResponse({"detail": f"database unavailable ({exc}); see docs/RUNBOOK.md",
+                                 "request_id": rid}, status_code=503)
     except Exception:
         log("request_failed", logging.ERROR, exc_info=True, method=request.method, path=request.url.path)
         response = JSONResponse({"detail": "internal error", "request_id": rid}, status_code=500)
@@ -177,7 +189,10 @@ def health():
 
 @app.get("/api/ready")
 def ready():
-    """Can this process take traffic: database writable and every migration applied."""
+    """Can this process take traffic: database intact, writable and every migration applied."""
+    problem = DB.integrity()
+    if problem != "ok":
+        return JSONResponse({"ready": False, "reason": f"database damaged: {problem}"}, status_code=503)
     try:
         DB.check_writable()
         pending = DB.pending_migrations()
