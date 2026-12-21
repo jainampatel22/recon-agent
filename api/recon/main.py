@@ -1,6 +1,9 @@
 """HTTP API for the dashboard. Also mounts the mock partner portals under /mock
 so the demo runs as one process. Set MOCK_BASE_URL to point connectors at
 portals running elsewhere.
+
+Startup loads and validates the customer config (RECON_CUSTOMER) and opens the
+SQLite database (RECON_DB). Both fail loudly if something is wrong.
 """
 from __future__ import annotations
 
@@ -16,10 +19,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from recon.actions import ActionStore
-from recon.agent import RunState, run_agent
+from recon.agent import RunState, latest_run, load_run, run_agent
 from recon.audit import AuditLog
-from recon.connectors.mock_services import create_mock_app
-from recon.config import load_customer
+from recon.config import list_customers, load_customer
+from recon.connectors.clients import PortalSources
+from recon.connectors.mock_services import MODES, SOURCES, create_mock_app
+from recon.db import Db
 from recon.guardrails import GuardrailError
 from recon.llm import llm_mode
 from recon.models import KIND_LABELS
@@ -29,9 +34,13 @@ DATASET = os.environ.get("RECON_DATASET", "demo-week")
 DATASET_DIR = ROOT / "evals" / "datasets" / DATASET
 PORT = int(os.environ.get("API_PORT", "8201"))
 MOCK_BASE_URL = os.environ.get("MOCK_BASE_URL", f"http://127.0.0.1:{PORT}/mock")
-AUDIT_PATH = Path(os.environ.get("AUDIT_PATH", str(ROOT / "var" / "audit.jsonl")))
+SOURCE_TIMEOUT_S = float(os.environ.get("SOURCE_TIMEOUT_S", "3"))
 
 CONFIG = load_customer()  # fails fast at startup if the customer file is missing or invalid
+DB = Db(os.environ.get("RECON_DB", str(ROOT / "var" / "recon.db")))
+AUDIT = AuditLog(DB)
+ACTIONS = ActionStore(AUDIT, CONFIG)
+RUN_LOCK = threading.Lock()
 
 app = FastAPI(title="recon-agent API")
 app.add_middleware(
@@ -43,42 +52,30 @@ MOCK_APP = create_mock_app(DATASET_DIR)
 app.mount("/mock", MOCK_APP)
 
 
-class State:
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.audit = AuditLog(AUDIT_PATH)
-        self.actions = ActionStore(self.audit, CONFIG)
-        self.run: RunState | None = None
-
-
-STATE = State()
-
-
-def _as_of() -> date:
+def _portal_as_of() -> date:
     return date.fromisoformat(json.loads((DATASET_DIR / "meta.json").read_text())["as_of"])
 
 
-def _start_run(force: bool = True) -> RunState:
-    with STATE.lock:
-        if STATE.run is not None and not force:
-            return STATE.run
-        if MOCK_BASE_URL == "inprocess":  # tests: talk to the mock portals without a socket
-            from fastapi.testclient import TestClient
-            client = TestClient(MOCK_APP)
-        else:
-            client = httpx.Client(base_url=MOCK_BASE_URL, timeout=20)
-        with client as http:
-            STATE.run = run_agent(http, _as_of(), CONFIG, STATE.audit, STATE.actions)
-        return STATE.run
+def _http_client():
+    if MOCK_BASE_URL == "inprocess":  # tests: talk to the mock portals without a socket
+        from fastapi.testclient import TestClient
+        return TestClient(MOCK_APP)
+    return httpx.Client(base_url=MOCK_BASE_URL, timeout=SOURCE_TIMEOUT_S)
 
 
-def _ensure_run() -> RunState:
-    return STATE.run or _start_run(force=False)
+def start_portal_run() -> RunState:
+    with RUN_LOCK, _http_client() as http:
+        return run_agent(PortalSources(http, f"portal:{DATASET}"), _portal_as_of(), CONFIG, AUDIT, ACTIONS)
+
+
+def current_run() -> RunState:
+    return latest_run(DB, CONFIG.slug) or start_portal_run()
 
 
 def _run_payload(run: RunState) -> dict:
     r = run.result
-    acts = {a.discrepancy_id: a for a in STATE.actions.actions.values() if a.run_id == run.run_id}
+    ids = {d.id for d in r.discrepancies}
+    acts = {a.discrepancy_id: a for a in ACTIONS.all(run.scope) if a.discrepancy_id in ids}
     by_kind: dict[str, dict] = {}
     for d in r.discrepancies:
         k = by_kind.setdefault(d.kind.value, {"kind": d.kind.value, "label": KIND_LABELS[d.kind], "count": 0,
@@ -86,10 +83,13 @@ def _run_payload(run: RunState) -> dict:
         k["count"] += 1
         k["money_at_risk_paise"] += d.money_at_risk_paise
     return {
-        "run_id": run.run_id, "as_of": run.as_of.isoformat(), "writer": run.writer, "dataset": DATASET,
+        "run_id": run.run_id, "as_of": run.as_of.isoformat(), "writer": run.writer, "dataset": run.source,
+        "customer": run.customer, "started_at": run.started_at, "status": run.status,
+        "failed_sources": [f.model_dump() for f in run.failed_sources],
         "summary": {
             "orders_total": r.orders_total, "orders_matched": r.orders_matched,
-            "orders_pending": r.orders_pending, "discrepancies": len(r.discrepancies),
+            "orders_pending": r.orders_pending, "orders_unchecked": r.orders_unchecked,
+            "discrepancies": len(r.discrepancies),
             "money_at_risk_paise": r.money_at_risk_paise, "checked_paise": r.checked_paise,
             "by_kind": sorted(by_kind.values(), key=lambda x: -x["money_at_risk_paise"]),
             "pending_approval": sum(1 for a in acts.values() if a.status == "pending_approval"),
@@ -113,31 +113,57 @@ class EditBody(BaseModel):
     amount_paise: int | None = None
 
 
+class Outage(BaseModel):
+    source: str | None = None
+    mode: str = "down"
+
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "llm_mode": llm_mode(), "dataset": DATASET,
-            "customer": CONFIG.slug, "approval_threshold_paise": CONFIG.approval_threshold_paise, "recon_bug": os.environ.get("RECON_BUG")}
-
-
-@app.post("/api/runs")
-def new_run():
-    return _run_payload(_start_run())
+    return {"status": "ok", "llm_mode": llm_mode(), "dataset": f"portal:{DATASET}", "customer": CONFIG.slug,
+            "customer_name": CONFIG.name, "outage": MOCK_APP.state.outage, "recon_bug": os.environ.get("RECON_BUG")}
 
 
 @app.get("/api/config")
 def config():
-    return CONFIG.model_dump()
+    return {"active": CONFIG.model_dump(), "available": list_customers(),
+            "file": f"config/customers/{CONFIG.slug}.yaml"}
+
+
+@app.post("/api/runs")
+def new_run():
+    return _run_payload(start_portal_run())
+
+
+@app.get("/api/runs")
+def list_runs(limit: int = 20):
+    rows = DB.all("SELECT id, source, period, status, started_at, data FROM runs WHERE customer = ? "
+                  "ORDER BY started_at DESC, rowid DESC LIMIT ?", (CONFIG.slug, limit))
+    out = []
+    for row in rows:
+        data = json.loads(row["data"])
+        out.append({"run_id": row["id"], "source": row["source"], "as_of": row["period"], "status": row["status"],
+                    "started_at": row["started_at"], "money_at_risk_paise": data["result"]["money_at_risk_paise"],
+                    "failed_sources": [f["source"] for f in data["failed_sources"]]})
+    return out
 
 
 @app.get("/api/runs/latest")
-def latest_run():
-    return _run_payload(_ensure_run())
+def get_latest_run():
+    return _run_payload(current_run())
+
+
+@app.get("/api/runs/{run_id}")
+def get_run(run_id: str):
+    run = load_run(DB, run_id)
+    if run is None:
+        raise HTTPException(404, "run not found")
+    return _run_payload(run)
 
 
 @app.get("/api/discrepancies/{discrepancy_id}")
 def get_discrepancy(discrepancy_id: str):
-    payload = _run_payload(_ensure_run())
-    for d in payload["discrepancies"]:
+    for d in _run_payload(current_run())["discrepancies"]:
         if d["id"] == discrepancy_id:
             return d
     raise HTTPException(404, "not found")
@@ -145,8 +171,9 @@ def get_discrepancy(discrepancy_id: str):
 
 @app.get("/api/actions")
 def list_actions(status: str | None = None):
-    run = _ensure_run()
-    items = [a for a in STATE.actions.actions.values() if a.run_id == run.run_id]
+    run = current_run()
+    ids = {d.id for d in run.result.discrepancies}
+    items = [a for a in ACTIONS.all(run.scope) if a.discrepancy_id in ids]
     if status:
         items = [a for a in items if a.status == status]
     return [a.model_dump() for a in items]
@@ -163,33 +190,49 @@ def _act(fn, *args, **kwargs):
 
 @app.post("/api/actions/{action_id}/approve")
 def approve(action_id: str, body: Review):
-    return _act(STATE.actions.approve, action_id, body.reviewer, body.note)
+    return _act(ACTIONS.approve, action_id, body.reviewer, body.note)
 
 
 @app.post("/api/actions/{action_id}/reject")
 def reject(action_id: str, body: Review):
-    return _act(STATE.actions.reject, action_id, body.reviewer, body.note)
+    return _act(ACTIONS.reject, action_id, body.reviewer, body.note)
 
 
 @app.patch("/api/actions/{action_id}")
 def edit(action_id: str, body: EditBody):
-    return _act(STATE.actions.edit, action_id, body.reviewer, body.message, body.amount_paise)
+    return _act(ACTIONS.edit, action_id, body.reviewer, body.message, body.amount_paise)
 
 
 @app.post("/api/actions/{action_id}/execute")
 def force_execute(action_id: str):
     """Exists so the guardrail can be seen refusing a direct call."""
-    return _act(STATE.actions.execute, action_id, "api")
+    return _act(ACTIONS.execute, action_id, "api")
 
 
 @app.get("/api/audit")
 def audit(limit: int = 500):
-    _ensure_run()
-    entries = STATE.audit.entries[-limit:]
-    return {"verified": STATE.audit.verify(), "total": len(STATE.audit.entries),
+    current_run()
+    entries = AUDIT.entries[-limit:]
+    return {"verified": AUDIT.verify(), "total": len(AUDIT.entries),
             "entries": [e.model_dump() for e in reversed(entries)]}
 
 
 @app.get("/api/outbox")
 def outbox():
-    return STATE.actions.outbox
+    return ACTIONS.outbox()
+
+
+@app.get("/api/demo/outage")
+def get_outage():
+    return MOCK_APP.state.outage
+
+
+@app.post("/api/demo/outage")
+def set_outage(body: Outage):
+    """Demo switch: make one mock portal fail so the incomplete-run path can be seen."""
+    if body.source is not None and (body.source not in SOURCES or body.mode not in MODES):
+        raise HTTPException(422, f"source must be one of {SOURCES} and mode one of {MODES}")
+    MOCK_APP.state.outage = {"source": body.source, "mode": body.mode if body.source else None}
+    AUDIT.append(actor="human:operator", event="demo_switch", output=MOCK_APP.state.outage,
+                 detail="simulated outage set" if body.source else "simulated outage cleared")
+    return MOCK_APP.state.outage

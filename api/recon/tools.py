@@ -10,34 +10,44 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 
 from pydantic import BaseModel
 
 from recon.actions import Action, ActionStore
 from recon.audit import AuditLog
 from recon.config import ActionType, CustomerConfig
-from recon.connectors.clients import GatewayConnector, MarketplaceConnector, StoreConnector
 from recon.engine import reconcile
 from recon.guardrails import check_text_amounts, requires_approval
 from recon.llm import TemplateWriter, Writer
 from recon.models import Discrepancy, Kind, MatchResult, Order, PaymentsBundle, SettlementsBundle
 
 
+class Sources(Protocol):
+    """Where the three inputs come from: partner portals over HTTP, or an uploaded import."""
+    label: str
+
+    def fetch_orders(self) -> list[Order]: ...
+
+    def fetch_payments(self) -> PaymentsBundle: ...
+
+    def fetch_settlements(self) -> SettlementsBundle: ...
+
+
 @dataclass
 class RunContext:
     run_id: str
+    scope: str
     as_of: date
     config: CustomerConfig
-    store: StoreConnector
-    gateway: GatewayConnector
-    marketplace: MarketplaceConnector
+    sources: Sources
     writer: Writer
     audit: AuditLog
     actions: ActionStore
     orders: list[Order] | None = None
     payments: PaymentsBundle | None = None
     settlements: SettlementsBundle | None = None
+    skip: frozenset[str] = frozenset()  # check groups whose source failed
     result: MatchResult | None = None
     explanations: dict[str, "Explanation"] = field(default_factory=dict)
 
@@ -101,24 +111,24 @@ ACTION_FOR_KIND: dict[Kind, tuple[ActionType, str]] = {
 
 
 def _fetch_orders(ctx: RunContext, _: NoArgs) -> OrdersOut:
-    ctx.orders = ctx.store.fetch_orders()
+    ctx.orders = ctx.sources.fetch_orders()
     return OrdersOut(orders=ctx.orders)
 
 
 def _fetch_settlements(ctx: RunContext, _: NoArgs) -> SettlementsBundle:
-    ctx.settlements = ctx.marketplace.fetch_settlements()
+    ctx.settlements = ctx.sources.fetch_settlements()
     return ctx.settlements
 
 
 def _fetch_payments(ctx: RunContext, _: NoArgs) -> PaymentsBundle:
-    ctx.payments = ctx.gateway.fetch_payments()
+    ctx.payments = ctx.sources.fetch_payments()
     return ctx.payments
 
 
 def _match(ctx: RunContext, _: NoArgs) -> MatchResult:
     if ctx.orders is None or ctx.payments is None or ctx.settlements is None:
         raise ValueError("fetch all three sources before matching")
-    ctx.result = reconcile(ctx.orders, ctx.payments, ctx.settlements, ctx.as_of, ctx.config)
+    ctx.result = reconcile(ctx.orders, ctx.payments, ctx.settlements, ctx.as_of, ctx.config, skip=ctx.skip)
     return ctx.result
 
 
@@ -158,7 +168,7 @@ def _draft(ctx: RunContext, args: DiscrepancyArgs) -> Action:
     if writeoff:
         reason = f"within write-off tolerance of {ctx.config.writeoff_tolerance_paise} paise: ledger note, no dispute"
     return Action(
-        id=f"act-{uuid.uuid4().hex[:8]}", run_id=ctx.run_id, discrepancy_id=d.id, type=action_type,
+        id=f"act-{uuid.uuid4().hex[:8]}", run_id=ctx.run_id, scope=ctx.scope, discrepancy_id=d.id, type=action_type,
         counterparty=counterparty, amount_paise=amount, amount_source="engine:money_at_risk",
         message=message, message_source=source, requires_approval=needs, approval_reason=reason,
         status="pending_approval" if needs else "drafted",
@@ -176,7 +186,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          _fetch_payments, lambda o: {"payment_rows": len(o.payments), "refund_rows": len(o.refunds)}),
     Tool("match", "Run the deterministic matching engine over fetched data", NoArgs, MatchResult, _match,
          lambda o: {"discrepancies": len(o.discrepancies), "money_at_risk_paise": o.money_at_risk_paise,
-                    "orders_matched": o.orders_matched}),
+                    "orders_matched": o.orders_matched, "orders_unchecked": o.orders_unchecked}),
     Tool("explain_mismatch", "Write a plain-language explanation of one discrepancy", DiscrepancyArgs,
          Explanation, _explain, lambda o: {"source": o.source, "chars": len(o.text)}),
     Tool("draft_action", "Draft the follow-up action for one discrepancy (amount comes from the engine)",

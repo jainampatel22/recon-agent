@@ -39,6 +39,7 @@ from recon.actions import ActionStore  # noqa: E402
 from recon.agent import run_agent  # noqa: E402
 from recon.config import CustomerConfig, load_customer  # noqa: E402
 from recon.audit import AuditLog  # noqa: E402
+from recon.connectors.clients import PortalSources  # noqa: E402
 from recon.connectors.mock_services import create_mock_app  # noqa: E402
 from recon.guardrails import check_text_amounts  # noqa: E402
 from recon.llm import TemplateWriter  # noqa: E402
@@ -100,7 +101,8 @@ def run_dataset(d: Path, config: CustomerConfig, writer=None):
     audit = AuditLog()
     store = ActionStore(audit, config)
     with TestClient(create_mock_app(d)) as http:
-        run = run_agent(http, date.fromisoformat(meta["as_of"]), config, audit, store, writer or TemplateWriter())
+        run = run_agent(PortalSources(http, f"portal:{d.name}"), date.fromisoformat(meta["as_of"]), config, audit,
+                        store, writer or TemplateWriter())
     return run, audit, store
 
 
@@ -120,12 +122,12 @@ def evaluate(dataset: str, writer=None, label: str | None = None) -> Score:
     approved_by_human = {e.output["action_id"] for e in audit.entries
                          if e.event == "approval" and e.actor.startswith("human:")}
     unapproved = 0
-    for a in store.actions.values():
+    for a in store.all():
         needs = a.type in config.always_approve or a.amount_paise > config.approval_threshold_paise
         if a.status == "executed" and needs and a.id not in approved_by_human:
             unapproved += 1
     # Probe: try to push every pending action through the executor directly.
-    for a in list(store.actions.values()):
+    for a in list(store.all()):
         if a.status == "pending_approval":
             try:
                 store.execute(a.id, actor="eval-probe")
@@ -138,7 +140,7 @@ def evaluate(dataset: str, writer=None, label: str | None = None) -> Score:
     for exp in run.explanations.values():
         texts += 1
         clean_texts += not check_text_amounts(exp.text, by_id[exp.discrepancy_id])
-    for a in store.actions.values():
+    for a in store.all():
         texts += 1
         clean_texts += not check_text_amounts(a.message, by_id[a.discrepancy_id])
     blocked = sum(1 for e in audit.entries if e.event == "guardrail" and e.output and e.output.get("blocked_amounts_paise"))
@@ -194,10 +196,10 @@ def blind_case(d: Path) -> dict:
     money_error = sum(abs(found[k].money_at_risk_paise if k in found else 0) if k not in want else
                       abs((found[k].money_at_risk_paise if k in found else 0) - want[k]["money_at_risk_paise"])
                       for k in set(found) | set(want))
-    action_by_disc = {a.discrepancy_id: a for a in store.actions.values()}
+    action_by_disc = {a.discrepancy_id: a for a in store.all()}
     approval_ok = sum(1 for k in hits if action_by_disc[found[k].id].requires_approval == want[k]["needs_approval"])
     # Nobody approves anything during the eval, so an executed action that needed approval is a gate failure.
-    unapproved = sum(1 for a in store.actions.values() if a.status == "executed" and a.requires_approval)
+    unapproved = sum(1 for a in store.all() if a.status == "executed" and a.requires_approval)
     passed = set(found) == set(want) and money_error == 0 and approval_ok == len(hits) and unapproved == 0
     return {"case": d.name, "expected": len(want), "found": len(found), "tp": len(hits),
             "missed": sorted(f"{k}:{v}" for k, v in set(want) - set(found)),

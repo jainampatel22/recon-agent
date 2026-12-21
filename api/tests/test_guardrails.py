@@ -38,7 +38,7 @@ def test_policy():
 
 
 def _action(store, **kw):
-    a = Action(id="act-1", run_id="r", discrepancy_id="x", type="raise_dispute", counterparty="M",
+    a = Action(id="act-1", run_id="r", scope="s", discrepancy_id="x", type="raise_dispute", counterparty="M",
                amount_paise=1532, amount_source="engine", message="m", message_source="demo",
                requires_approval=True, approval_reason="dispute", status="pending_approval", created_at="t", **kw)
     return store.submit(a)
@@ -49,9 +49,9 @@ def test_dispute_cannot_execute_without_human():
     _action(store)
     with pytest.raises(GuardrailError):
         store.execute("act-1", actor="agent")
-    assert store.outbox == []
+    assert store.outbox() == []
     store.approve("act-1", reviewer="asha")
-    assert store.actions["act-1"].status == "executed" and len(store.outbox) == 1
+    assert store.get("act-1").status == "executed" and len(store.outbox()) == 1
 
 
 def test_edit_is_recorded_and_rejected_cannot_run():
@@ -59,7 +59,7 @@ def test_edit_is_recorded_and_rejected_cannot_run():
     store = ActionStore(audit, CONFIG)
     _action(store)
     store.edit("act-1", reviewer="asha", amount_paise=1000, message="new")
-    a = store.actions["act-1"]
+    a = store.get("act-1")
     assert a.amount_paise == 1000 and a.amount_source == "human:asha" and len(a.edits) == 2
     store.reject("act-1", reviewer="asha")
     with pytest.raises(GuardrailError):
@@ -80,4 +80,4 @@ def test_skip_approval_bug_really_breaks_the_gate(monkeypatch):
     monkeypatch.setenv("RECON_BUG", "skip-approval")
     store = ActionStore(AuditLog(), CONFIG)
     _action(store)
-    assert store.actions["act-1"].status == "executed"
+    assert store.get("act-1").status == "executed"

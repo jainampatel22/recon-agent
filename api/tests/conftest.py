@@ -8,7 +8,10 @@ import pytest
 API = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API))
 os.environ.setdefault("MOCK_BASE_URL", "inprocess")
-os.environ.setdefault("AUDIT_PATH", str(API.parent / "var" / "test-audit.jsonl"))
+_DB = API.parent / "var" / "test-recon.db"
+_DB.unlink(missing_ok=True)
+os.environ["RECON_DB"] = str(_DB)
+os.environ["SOURCE_BACKOFF_S"] = "0"
 os.environ["DEMO_MODE"] = "1"
 warnings.filterwarnings("ignore")
 

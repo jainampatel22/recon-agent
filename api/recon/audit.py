@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import threading
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
+
+from recon.db import Db
 
 
 class AuditEntry(BaseModel):
@@ -30,18 +30,17 @@ class AuditEntry(BaseModel):
 
 
 class AuditLog:
-    def __init__(self, path: Path | None = None) -> None:
-        self.entries: list[AuditEntry] = []
-        self.path = path
-        self._lock = threading.Lock()
-        if path:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("")
+    """Entries live in the audit table. They are also kept in memory so verify() is cheap."""
+
+    def __init__(self, db: Db | None = None) -> None:
+        self.db = db or Db()
+        self.entries = [AuditEntry.model_validate_json(r["data"])
+                        for r in self.db.all("SELECT data FROM audit ORDER BY seq")]
 
     def append(self, *, actor: str, event: str, run_id: str | None = None, tool: str | None = None,
                input: dict | None = None, output: dict | None = None, detail: str | None = None,
                duration_ms: int | None = None) -> AuditEntry:
-        with self._lock:
+        with self.db.lock:
             prev = self.entries[-1].hash if self.entries else "0" * 64
             body = {
                 "seq": len(self.entries) + 1,
@@ -52,10 +51,8 @@ class AuditLog:
             }
             digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
             entry = AuditEntry(**body, hash=digest)
+            self.db.run("INSERT INTO audit (seq, data) VALUES (?, ?)", (entry.seq, entry.model_dump_json()))
             self.entries.append(entry)
-            if self.path:
-                with self.path.open("a") as fh:
-                    fh.write(entry.model_dump_json() + "\n")
             return entry
 
     def verify(self) -> bool:

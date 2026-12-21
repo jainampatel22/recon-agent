@@ -1,4 +1,4 @@
-PY := .venv/bin/python
+PY := $(CURDIR)/.venv/bin/python
 API_PORT ?= 8201
 WEB_PORT ?= 3201
 
@@ -16,16 +16,16 @@ web/node_modules/.ok: web/package.json
 	touch $@
 
 test: .venv/.ok
-	cd api && ../$(PY) -m pytest -q
+	cd api && $(PY) -m pytest -q
 
 eval: .venv/.ok
 	$(PY) evals/run_eval.py $(if $(BUG),--bug $(BUG))
 
 seed: .venv/.ok
-	cd api && ../$(PY) -m recon.seed
+	cd api && $(PY) -m recon.seed
 
 api: .venv/.ok
-	cd api && ../.venv/bin/uvicorn recon.main:app --host 127.0.0.1 --port $(API_PORT)
+	cd api && $(CURDIR)/.venv/bin/uvicorn recon.main:app --host 127.0.0.1 --port $(API_PORT)
 
 web: web/node_modules/.ok
 	cd web && npm run build && npx next start -p $(WEB_PORT)
@@ -36,7 +36,7 @@ build: web/node_modules/.ok
 demo: setup
 	cd web && npm run build
 	@echo "API on http://127.0.0.1:$(API_PORT)  dashboard on http://localhost:$(WEB_PORT)  (Ctrl-C stops both)"
-	@bash -c 'cd api && ../.venv/bin/uvicorn recon.main:app --host 127.0.0.1 --port $(API_PORT) & A=$$!; \
+	@bash -c 'cd api && $(CURDIR)/.venv/bin/uvicorn recon.main:app --host 127.0.0.1 --port $(API_PORT) & A=$$!; \
 	  cd web && node_modules/.bin/next start -p $(WEB_PORT) & W=$$!; \
 	  trap "kill $$A $$W 2>/dev/null" INT TERM EXIT; wait'
 

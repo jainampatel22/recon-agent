@@ -1,13 +1,22 @@
 """Connector clients. Each one pages through a portal and normalises its format
 into the typed records in recon.models. Money becomes integer paise here, once.
+
+A source either loads completely or raises SourceError. Timeouts, 5xx and dropped
+connections are retried with backoff; after the last attempt we give up. Half a
+source is never returned: a page that fails mid-way fails the whole source.
 """
 from __future__ import annotations
 
 import csv
 import io
+import os
+import time
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+from typing import Callable
 
 import httpx
+from pydantic import ValidationError
 
 from recon.models import (
     GatewayRefund, Order, Payment, PaymentsBundle, Payout, SettlementLine, SettlementsBundle, StoreRefund,
@@ -15,6 +24,66 @@ from recon.models import (
 from recon.money import rupees_to_paise
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+
+ATTEMPTS = 3
+
+
+class SourceError(Exception):
+    def __init__(self, source: str, reason: str, attempts: int = 1) -> None:
+        super().__init__(f"{source}: {reason}")
+        self.source, self.reason, self.attempts = source, reason, attempts
+
+    def as_dict(self) -> dict:
+        return {"source": self.source, "reason": self.reason, "attempts": self.attempts}
+
+
+def get_with_retry(http: httpx.Client, source: str, path: str, params: dict | None = None,
+                   check: Callable[[httpx.Response], str | None] | None = None) -> httpx.Response:
+    """GET with retries. `check` looks for partial data and returns a problem string, or None if complete."""
+    delay = float(os.environ.get("SOURCE_BACKOFF_S", "0.5"))
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            r = http.get(path, params=params)
+            if 400 <= r.status_code < 500:  # a 4xx will not fix itself; do not retry
+                raise SourceError(source, f"HTTP {r.status_code} from {path}", attempt)
+            problem = f"HTTP {r.status_code} from {path}" if r.status_code >= 500 else (check(r) if check else None)
+            if problem is None:
+                return r
+        except httpx.TimeoutException:
+            problem = f"timed out on {path}"
+        except httpx.TransportError as exc:
+            problem = f"connection failed on {path} ({type(exc).__name__})"
+        if attempt < ATTEMPTS:
+            time.sleep(delay)
+            delay *= 2
+    raise SourceError(source, f"{problem}, gave up after {ATTEMPTS} attempts", ATTEMPTS)
+
+
+def _full_page(r: httpx.Response) -> str | None:
+    body = r.json()
+    if body.get("count") != len(body.get("items", [])):
+        return f"partial page: count says {body.get('count')}, got {len(body.get('items', []))} items"
+    return None
+
+
+def _full_csv(r: httpx.Response) -> str | None:
+    try:
+        rows = [row for row in csv.reader(io.StringIO(r.text)) if row]
+    except csv.Error:
+        rows = [[], []]
+    if rows and any(len(row) != len(rows[0]) for row in rows[1:]):
+        return "partial file: settlement CSV has a row cut short"
+    return None
+
+
+@contextmanager
+def parsing(source: str):
+    """Turn a malformed record into a SourceError instead of a crash or a silent skip."""
+    try:
+        yield
+    except (KeyError, ValueError, TypeError, AttributeError, IndexError, ValidationError) as exc:
+        raise SourceError(source, f"bad data: {type(exc).__name__} {exc}") from exc
 
 
 def _iso_date(value: str | None) -> date | None:
@@ -30,12 +99,14 @@ class StoreConnector:
         self.http = http
 
     def fetch_orders(self) -> list[Order]:
+        with parsing("store"):
+            return self._orders()
+
+    def _orders(self) -> list[Order]:
         out: list[Order] = []
         page = 1
         while True:
-            r = self.http.get("/store/orders", params={"page": page, "per_page": 50})
-            r.raise_for_status()
-            body = r.json()
+            body = get_with_retry(self.http, "store", "/store/orders", {"page": page, "per_page": 50}).json()
             for raw in body["orders"]:
                 item = raw["line_items"][0]
                 out.append(Order(
@@ -64,15 +135,17 @@ class GatewayConnector:
         items: list[dict] = []
         skip = 0
         while True:
-            r = self.http.get(path, params={"skip": skip, "count": 100})
-            r.raise_for_status()
-            batch = r.json()["items"]
+            batch = get_with_retry(self.http, "gateway", path, {"skip": skip, "count": 100}, _full_page).json()["items"]
             items.extend(batch)
             if len(batch) < 100:
                 return items
             skip += 100
 
     def fetch_payments(self) -> PaymentsBundle:
+        with parsing("gateway"):
+            return self._payments()
+
+    def _payments(self) -> PaymentsBundle:
         payments = [Payment(
             event_id=p["event_id"], payment_id=p["id"], order_id=p["notes"]["store_order"],
             amount_paise=int(p["amount"]), fee_paise=int(p["fee"]), tax_paise=int(p["tax"]),
@@ -90,8 +163,11 @@ class MarketplaceConnector:
         self.http = http
 
     def fetch_settlements(self) -> SettlementsBundle:
-        r = self.http.get("/marketplace/reports/settlement.csv")
-        r.raise_for_status()
+        with parsing("marketplace"):
+            return self._settlements()
+
+    def _settlements(self) -> SettlementsBundle:
+        r = get_with_retry(self.http, "marketplace", "/marketplace/reports/settlement.csv", check=_full_csv)
         lines: list[SettlementLine] = []
         for i, row in enumerate(csv.DictReader(io.StringIO(r.text)), start=1):
             lines.append(SettlementLine(
@@ -110,9 +186,27 @@ class MarketplaceConnector:
                 tds_paise=rupees_to_paise(row["TDS (Rs.)"]),
                 net_paise=rupees_to_paise(row["Net Settlement (Rs.)"]),
             ))
-        p = self.http.get("/marketplace/payouts")
-        p.raise_for_status()
+        p = get_with_retry(self.http, "marketplace", "/marketplace/payouts")
         payouts = [Payout(payout_id=x["payout_id"], amount_paise=rupees_to_paise(x["amount"]), utr=x["utr"],
                           credited_on=datetime.strptime(x["credited_on"], "%d/%m/%Y").date())
                    for x in p.json()["payouts"]]
         return SettlementsBundle(lines=lines, payouts=payouts)
+
+
+class PortalSources:
+    """The three partner portals, reached over HTTP."""
+
+    def __init__(self, http: httpx.Client, label: str = "portal") -> None:
+        self.label = label
+        self.store = StoreConnector(http)
+        self.gateway = GatewayConnector(http)
+        self.marketplace = MarketplaceConnector(http)
+
+    def fetch_orders(self) -> list[Order]:
+        return self.store.fetch_orders()
+
+    def fetch_payments(self) -> PaymentsBundle:
+        return self.gateway.fetch_payments()
+
+    def fetch_settlements(self) -> SettlementsBundle:
+        return self.marketplace.fetch_settlements()
