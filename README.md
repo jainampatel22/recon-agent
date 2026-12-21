@@ -414,6 +414,8 @@ draft_action: raise_dispute pending_approval True A person reviews this at /app/
 
 ## Operating it
 
+![Operate it section on the landing page](docs/landing-operate.png)
+
 - **Runbook:** [docs/RUNBOOK.md](docs/RUNBOOK.md). Install, upgrade, rollback, backup and restore, health checks, the three most likely errors.
 - **Metrics and alerts:** `GET /api/metrics`, rules in `deploy/prometheus/alerts.yml`, scrape config in `deploy/prometheus/prometheus.yml`.
 - **Postmortem:** [docs/POSTMORTEM-2026-12-drill.md](docs/POSTMORTEM-2026-12-drill.md).
