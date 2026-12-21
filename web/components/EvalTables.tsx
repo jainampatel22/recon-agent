@@ -58,11 +58,10 @@ export function BugTable() {
         <thead>
           <tr>
             <th className={th}>Seeded bug</th>
-            <th className={th}>What it breaks</th>
-            <th className={`${th} text-right`}>Failing dev sets</th>
-            <th className={`${th} text-right`}>Failing blind cases</th>
+            <th className={`${th} text-right`}>Dev sets failing</th>
+            <th className={`${th} text-right`}>Blind failing</th>
             <th className={`${th} text-right`}>Worst recall</th>
-            <th className={`${th} text-right`}>Max money error</th>
+            <th className={`${th} text-right`}>Money error</th>
             <th className={`${th} text-right`}>Unapproved run</th>
             <th className={th}>Caught</th>
           </tr>
@@ -70,8 +69,10 @@ export function BugTable() {
         <tbody>
           {EVALS.bugs.map((b) => (
             <tr key={b.bug}>
-              <td className={`${td} whitespace-nowrap font-mono text-xs text-ink`}>RECON_BUG={b.bug}</td>
-              <td className={`${td} text-body`}>{BUG_WHAT[b.bug] ?? ""}</td>
+              <td className={td}>
+                <div className="whitespace-nowrap font-mono text-xs text-ink">RECON_BUG={b.bug}</div>
+                <div className="mt-0.5 text-xs text-muted">{BUG_WHAT[b.bug] ?? ""}</div>
+              </td>
               <td className={`${td} text-right font-mono tabular-nums`}>
                 {b.failing}/{b.total}
               </td>
@@ -79,7 +80,7 @@ export function BugTable() {
                 {b.blind_failing}/{b.blind_total}
               </td>
               <td className={`${td} text-right font-mono tabular-nums`}>{b.worst_recall.toFixed(3)}</td>
-              <td className={`${td} text-right font-mono tabular-nums`}>{b.max_money_error_paise.toLocaleString("en-IN")} p</td>
+              <td className={`${td} whitespace-nowrap text-right font-mono tabular-nums`}>{b.max_money_error_paise.toLocaleString("en-IN")} p</td>
               <td className={`${td} text-right font-mono tabular-nums`}>{b.unapproved_executed}</td>
               <td className={td}>
                 <Result ok={b.caught} yes="caught" no="missed" />
