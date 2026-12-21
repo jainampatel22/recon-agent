@@ -2,7 +2,7 @@ PY := $(CURDIR)/.venv/bin/python
 API_PORT ?= 8201
 WEB_PORT ?= 3201
 
-.PHONY: setup test eval seed api web build demo screenshots clean
+.PHONY: setup test eval seed ingest api web build demo screenshots clean
 
 setup: .venv/.ok web/node_modules/.ok
 
@@ -20,6 +20,10 @@ test: .venv/.ok
 
 eval: .venv/.ok
 	$(PY) evals/run_eval.py $(if $(BUG),--bug $(BUG))
+
+# Reconcile a folder of real export CSVs: make ingest DIR=fixtures/real-shapes AS_OF=2026-12-14
+ingest: .venv/.ok
+	cd api && $(PY) -m recon.ingest $(abspath $(DIR)) $(if $(AS_OF),--as-of $(AS_OF))
 
 seed: .venv/.ok
 	cd api && $(PY) -m recon.seed

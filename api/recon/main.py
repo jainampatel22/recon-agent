@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -26,6 +26,7 @@ from recon.connectors.clients import PortalSources
 from recon.connectors.mock_services import MODES, SOURCES, create_mock_app
 from recon.db import Db
 from recon.guardrails import GuardrailError
+from recon.imports import ImportReport, import_and_run, load_import_files
 from recon.llm import llm_mode
 from recon.models import KIND_LABELS
 
@@ -130,9 +131,36 @@ def config():
             "file": f"config/customers/{CONFIG.slug}.yaml"}
 
 
+class RunRequest(BaseModel):
+    source: str = "portal"  # "portal" or "import:<id>"
+
+
 @app.post("/api/runs")
-def new_run():
+def new_run(body: RunRequest | None = None):
+    source = body.source if body else "portal"
+    if source.startswith("import:"):
+        saved = load_import_files(DB, source.removeprefix("import:"))
+        if saved is None:
+            raise HTTPException(404, "import not found")
+        with RUN_LOCK:
+            return _run_payload(import_and_run(saved[0], saved[1], CONFIG, AUDIT, ACTIONS)[1])
     return _run_payload(start_portal_run())
+
+
+@app.post("/api/imports")
+def create_import(files: list[UploadFile] = File(...), as_of: date | None = None):
+    """Upload real export files (CSV). Returns what was accepted, every rejected row, and the run."""
+    data = {f.filename or f"file{i}.csv": f.file.read() for i, f in enumerate(files)}
+    with RUN_LOCK:
+        report, run = import_and_run(data, as_of or date.today(), CONFIG, AUDIT, ACTIONS)
+    return {"report": report.model_dump(mode="json"), "run": _run_payload(run)}
+
+
+@app.get("/api/imports")
+def list_imports():
+    rows = DB.all("SELECT id, created_at, report FROM imports ORDER BY created_at DESC")
+    return [{"import_id": r["id"], "created_at": r["created_at"],
+             "report": ImportReport.model_validate_json(r["report"]).model_dump(mode="json")} for r in rows]
 
 
 @app.get("/api/runs")

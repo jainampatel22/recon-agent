@@ -168,29 +168,37 @@ class MarketplaceConnector:
 
     def _settlements(self) -> SettlementsBundle:
         r = get_with_retry(self.http, "marketplace", "/marketplace/reports/settlement.csv", check=_full_csv)
-        lines: list[SettlementLine] = []
-        for i, row in enumerate(csv.DictReader(io.StringIO(r.text)), start=1):
-            lines.append(SettlementLine(
-                line_no=i,
-                order_id=row["Order ID"].strip(),
-                line_type=row["Type"].strip().lower(),
-                settlement_date=datetime.strptime(row["Settlement Date"], "%d-%b-%Y").date(),
-                payout_id=row["Payout Reference"].strip(),
-                sale_paise=rupees_to_paise(row["Sale Amount (Rs.)"]),
-                commission_rate_bps=rupees_to_paise(row["Commission Rate (%)"]),
-                commission_paise=rupees_to_paise(row["Commission (Rs.)"]),
-                commission_gst_paise=rupees_to_paise(row["GST on Commission (Rs.)"]),
-                shipping_paise=rupees_to_paise(row["Shipping Fee (Rs.)"]),
-                shipping_gst_paise=rupees_to_paise(row["GST on Shipping (Rs.)"]),
-                tcs_paise=rupees_to_paise(row["TCS (Rs.)"]),
-                tds_paise=rupees_to_paise(row["TDS (Rs.)"]),
-                net_paise=rupees_to_paise(row["Net Settlement (Rs.)"]),
-            ))
+        lines = [settlement_line(i, row) for i, row in enumerate(csv.DictReader(io.StringIO(r.text)), start=1)]
         p = get_with_retry(self.http, "marketplace", "/marketplace/payouts")
         payouts = [Payout(payout_id=x["payout_id"], amount_paise=rupees_to_paise(x["amount"]), utr=x["utr"],
                           credited_on=datetime.strptime(x["credited_on"], "%d/%m/%Y").date())
                    for x in p.json()["payouts"]]
         return SettlementsBundle(lines=lines, payouts=payouts)
+
+
+SETTLEMENT_COLUMNS = ["Order ID", "Type", "Settlement Date", "Payout Reference", "Sale Amount (Rs.)",
+                      "Commission Rate (%)", "Commission (Rs.)", "GST on Commission (Rs.)", "Shipping Fee (Rs.)",
+                      "GST on Shipping (Rs.)", "TCS (Rs.)", "TDS (Rs.)", "Net Settlement (Rs.)"]
+
+
+def settlement_line(line_no: int, row: dict) -> SettlementLine:
+    """One row of the marketplace settlement report. Used by the portal connector and by imports."""
+    return SettlementLine(
+        line_no=line_no,
+        order_id=row["Order ID"].strip(),
+        line_type=row["Type"].strip().lower(),
+        settlement_date=datetime.strptime(row["Settlement Date"].strip(), "%d-%b-%Y").date(),
+        payout_id=row["Payout Reference"].strip(),
+        sale_paise=rupees_to_paise(row["Sale Amount (Rs.)"]),
+        commission_rate_bps=rupees_to_paise(row["Commission Rate (%)"]),
+        commission_paise=rupees_to_paise(row["Commission (Rs.)"]),
+        commission_gst_paise=rupees_to_paise(row["GST on Commission (Rs.)"]),
+        shipping_paise=rupees_to_paise(row["Shipping Fee (Rs.)"]),
+        shipping_gst_paise=rupees_to_paise(row["GST on Shipping (Rs.)"]),
+        tcs_paise=rupees_to_paise(row["TCS (Rs.)"]),
+        tds_paise=rupees_to_paise(row["TDS (Rs.)"]),
+        net_paise=rupees_to_paise(row["Net Settlement (Rs.)"]),
+    )
 
 
 class PortalSources:
