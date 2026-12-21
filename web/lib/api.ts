@@ -36,15 +36,22 @@ export type Discrepancy = {
   action: Action | null;
 };
 
+export type SourceFailure = { source: "store" | "gateway" | "marketplace"; reason: string; attempts: number };
+
 export type Run = {
   run_id: string;
   as_of: string;
   writer: string;
   dataset: string;
+  customer: string;
+  started_at: string;
+  status: "complete" | "incomplete";
+  failed_sources: SourceFailure[];
   summary: {
     orders_total: number;
     orders_matched: number;
     orders_pending: number;
+    orders_unchecked: number;
     discrepancies: number;
     money_at_risk_paise: number;
     checked_paise: number;
@@ -52,6 +59,55 @@ export type Run = {
     by_kind: { kind: string; label: string; count: number; money_at_risk_paise: number }[];
   };
   discrepancies: Discrepancy[];
+};
+
+export type RunListItem = {
+  run_id: string;
+  source: string;
+  as_of: string;
+  status: Run["status"];
+  started_at: string;
+  money_at_risk_paise: number;
+  failed_sources: string[];
+};
+
+export type Outage = { source: SourceFailure["source"] | null; mode: "down" | "partial" | "timeout" | null };
+
+export type Health = { llm_mode: string; dataset: string; customer: string; customer_name: string; outage: Outage };
+
+export type CustomerConfig = {
+  slug: string;
+  name: string;
+  gateway_fee_bps: number;
+  gst_on_fees_bps: number;
+  payment_order_note_key: string;
+  commission_bps: Record<string, number>;
+  shipping_fee_paise: number;
+  product_gst_bps: number;
+  settlement_sla_days: number;
+  payout_grace_days: number;
+  tcs_bps: number;
+  tds_bps: number;
+  approval_threshold_paise: number;
+  always_approve: Action["type"][];
+  writeoff_tolerance_paise: number;
+  sku_categories: Record<string, string>;
+};
+
+export type FileReport = {
+  name: string;
+  kind: string | null;
+  rows: number;
+  accepted: number;
+  error: string | null;
+  bad_rows: { file: string; line: number; error: string }[];
+};
+export type ImportReport = { import_id: string; as_of: string; files: FileReport[]; failed_sources: Record<string, string> };
+
+export const SOURCE_NAME: Record<SourceFailure["source"], string> = {
+  store: "Store OMS",
+  gateway: "Payment gateway",
+  marketplace: "Marketplace",
 };
 
 export type AuditEntry = {
@@ -69,9 +125,10 @@ export type AuditEntry = {
 };
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const isForm = init?.body instanceof FormData;
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: isForm ? init?.headers : { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     cache: "no-store",
   });
   if (!res.ok) {

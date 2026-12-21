@@ -16,7 +16,7 @@ export default function Approvals() {
     api<Action[]>("/api/actions").then(setActions).catch((e) => setError(e.message));
   }, []);
 
-  const crumbs = [{ label: "Neelgiri Threads" }, { label: "Approvals" }];
+  const crumbs = [{ label: "Approvals" }];
   if (error)
     return (
       <>
@@ -41,7 +41,7 @@ export default function Approvals() {
       <PageHeader
         crumbs={crumbs}
         title="Approval queue"
-        subtitle={`${pending.length} waiting · ${inr(pendingTotal)} in question. Every dispute and every action above Rs 2,000 waits here.`}
+        subtitle={`${pending.length} waiting · ${inr(pendingTotal)} in question. Anything the customer's approval policy marks as risky waits here.`}
         action={
           <label className="flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-3 pr-1 text-xs text-body">
             Reviewing as
@@ -68,7 +68,7 @@ export default function Approvals() {
           </div>
         )}
 
-        <Panel title={`Decided and auto-run (${done.length})`} description="Auto-run means under the threshold and not a dispute, so policy let it through." flush>
+        <Panel title={`Decided and auto-run (${done.length})`} description="Auto-run means the customer's approval policy let it through: under the threshold and not an always-approve type." flush>
           {done.length === 0 ? (
             <EmptyState icon={ListChecks} title="No decisions yet" line="Approved, rejected and auto-run actions are listed here." />
           ) : (

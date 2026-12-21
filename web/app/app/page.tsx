@@ -6,6 +6,7 @@ import { api, inr, type Run } from "@/lib/api";
 import { ErrorBox, PageSkeleton, Panel, Stat } from "@/components/ui";
 import { PageHeader } from "@/components/PageHeader";
 import { MismatchTable } from "@/components/MismatchTable";
+import { IncompleteBanner, RecentRuns } from "@/components/RunStatus";
 
 export default function Overview() {
   const [run, setRun] = useState<Run | null>(null);
@@ -19,7 +20,9 @@ export default function Overview() {
   async function rerun() {
     setBusy(true);
     try {
-      setRun(await api<Run>("/api/runs", { method: "POST" }));
+      // Re-run whatever is on screen: the portals, or the same imported files.
+      const source = run?.dataset.startsWith("import:") ? run.dataset : "portal";
+      setRun(await api<Run>("/api/runs", { method: "POST", body: JSON.stringify({ source }) }));
       window.dispatchEvent(new Event("actions-changed"));
     } catch (e) {
       setError((e as Error).message);
@@ -33,7 +36,7 @@ export default function Overview() {
       <RefreshCw size={14} className={busy ? "animate-spin" : ""} /> {busy ? "Running" : "Run again"}
     </button>
   );
-  const crumbs = [{ label: "Neelgiri Threads" }, { label: "Overview" }];
+  const crumbs = [{ label: "Overview" }];
 
   if (error)
     return (
@@ -60,7 +63,7 @@ export default function Overview() {
         title="Weekly reconciliation"
         subtitle={
           <>
-            As of {run.as_of} · dataset <span className="font-mono text-xs">{run.dataset}</span> · explanations by{" "}
+            As of {run.as_of} · source <span className="font-mono text-xs">{run.dataset}</span> · explanations by{" "}
             {run.writer === "demo" ? "rule-based writer (demo mode)" : run.writer} · <span className="font-mono text-xs">{run.run_id}</span>
           </>
         }
@@ -68,11 +71,12 @@ export default function Overview() {
       />
 
       <div className="space-y-6">
+        <IncompleteBanner run={run} />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Stat icon={CheckCircle2} label="Orders matched" value={`${s.orders_matched} / ${s.orders_total}`} hint={`${s.orders_pending} pending (COD, in transit, within SLA)`} tone="ok" />
+          <Stat icon={CheckCircle2} label="Orders matched" value={`${s.orders_matched} / ${s.orders_total}`} hint={s.orders_unchecked ? `${s.orders_unchecked} not checked (source failed), ${s.orders_pending} pending` : `${s.orders_pending} pending (COD, in transit, within SLA)`} tone={s.orders_unchecked ? "warn" : "ok"} />
           <Stat icon={SearchCheck} label="Mismatches" value={String(s.discrepancies)} hint={`${s.by_kind.length} kinds found by the engine`} tone="warn" />
-          <Stat icon={IndianRupee} label="Money at risk" value={inr(s.money_at_risk_paise)} hint={`of ${inr(s.checked_paise)} checked`} tone="risk" />
-          <Stat icon={ClipboardCheck} label="Waiting for approval" value={String(s.pending_approval)} hint="Disputes and actions above Rs 2,000" />
+          <Stat icon={IndianRupee} label="Money at risk" value={inr(s.money_at_risk_paise)} hint={run.status === "incomplete" ? `checked part only, of ${inr(s.checked_paise)}` : `of ${inr(s.checked_paise)} checked`} tone="risk" />
+          <Stat icon={ClipboardCheck} label="Waiting for approval" value={String(s.pending_approval)} hint="Set by the customer's approval policy" />
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -124,6 +128,8 @@ export default function Overview() {
         <Panel title={`Mismatches (${run.discrepancies.length})`} description="Click a row for evidence from each source and the drafted action." flush right={<Link href="/app/mismatches" className="text-xs text-body hover:text-ink">View all</Link>}>
           <MismatchTable rows={run.discrepancies} maxHeight="560px" />
         </Panel>
+
+        <RecentRuns current={run.run_id} />
       </div>
     </>
   );

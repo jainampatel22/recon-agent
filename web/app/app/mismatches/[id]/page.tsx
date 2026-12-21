@@ -57,7 +57,7 @@ export default function MismatchPage() {
     api<Discrepancy>(`/api/discrepancies/${encodeURIComponent(decodeURIComponent(id))}`).then(setD).catch((e) => setError(e.message));
   }, [id]);
 
-  const crumbs = [{ label: "Neelgiri Threads" }, { label: "Mismatches", href: "/app/mismatches" }, { label: d?.key ?? "Detail" }];
+  const crumbs = [{ label: "Mismatches", href: "/app/mismatches" }, { label: d?.key ?? "Detail" }];
   if (error)
     return (
       <>

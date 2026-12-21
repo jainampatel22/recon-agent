@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { useReviewer } from "@/lib/reviewer";
+import { useWorkspace } from "@/lib/workspace";
 
 function initials(name: string) {
   const parts = name.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
@@ -29,6 +30,8 @@ export function PageHeader({
   subtitle?: React.ReactNode;
   action?: React.ReactNode;
 }) {
+  const workspace = useWorkspace();
+  crumbs = [{ label: workspace?.customer_name ?? "Workspace" }, ...crumbs];
   return (
     <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">

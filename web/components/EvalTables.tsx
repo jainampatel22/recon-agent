@@ -59,7 +59,8 @@ export function BugTable() {
           <tr>
             <th className={th}>Seeded bug</th>
             <th className={th}>What it breaks</th>
-            <th className={`${th} text-right`}>Failing datasets</th>
+            <th className={`${th} text-right`}>Failing dev sets</th>
+            <th className={`${th} text-right`}>Failing blind cases</th>
             <th className={`${th} text-right`}>Worst recall</th>
             <th className={`${th} text-right`}>Max money error</th>
             <th className={`${th} text-right`}>Unapproved run</th>
@@ -74,6 +75,9 @@ export function BugTable() {
               <td className={`${td} text-right font-mono tabular-nums`}>
                 {b.failing}/{b.total}
               </td>
+              <td className={`${td} text-right font-mono tabular-nums`}>
+                {b.blind_failing}/{b.blind_total}
+              </td>
               <td className={`${td} text-right font-mono tabular-nums`}>{b.worst_recall.toFixed(3)}</td>
               <td className={`${td} text-right font-mono tabular-nums`}>{b.max_money_error_paise.toLocaleString("en-IN")} p</td>
               <td className={`${td} text-right font-mono tabular-nums`}>{b.unapproved_executed}</td>
@@ -85,5 +89,72 @@ export function BugTable() {
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function BlindTable() {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[760px] border-separate border-spacing-0 text-sm">
+        <thead>
+          <tr>
+            <th className={th}>Case</th>
+            <th className={`${th} text-right`}>Expected</th>
+            <th className={`${th} text-right`}>Found</th>
+            <th className={`${th} text-right`}>Money error</th>
+            <th className={`${th} text-right`}>Approval match</th>
+            <th className={th}>Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {EVALS.blind.cases.map((c) => (
+            <tr key={c.case}>
+              <td className={`${td} whitespace-nowrap font-mono text-xs text-ink`}>{c.case}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{c.expected}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{c.found}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{c.money_error_paise} p</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>
+                {c.approval_ok}/{c.approval_total}
+              </td>
+              <td className={td}>
+                <Result ok={c.passed} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function BlindBeforeAfter() {
+  const b = EVALS.blind_before;
+  const a = EVALS.blind;
+  const rows: [string, string, string][] = [
+    ["Cases passing", `${b.passed}/${b.total}`, `${a.passed}/${a.total}`],
+    ["Precision", b.precision.toFixed(3), a.precision.toFixed(3)],
+    ["Recall", b.recall.toFixed(3), a.recall.toFixed(3)],
+    ["Money error", rs(b.money_error_paise), rs(a.money_error_paise)],
+    ["Approval decisions", `${b.approval_ok}/${b.approval_total}`, `${a.approval_ok}/${a.approval_total}`],
+  ];
+  return (
+    <table className="w-full border-separate border-spacing-0 text-sm">
+      <thead>
+        <tr>
+          <th className={th}>Blind set</th>
+          <th className={`${th} text-right`}>First run</th>
+          <th className={`${th} text-right`}>Now</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([k, x, y]) => (
+          <tr key={k}>
+            <td className={`${td} text-body`}>{k}</td>
+            <td className={`${td} text-right font-mono tabular-nums text-muted`}>{x}</td>
+            <td className={`${td} text-right font-mono tabular-nums text-ink`}>{y}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

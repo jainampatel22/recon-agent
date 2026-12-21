@@ -17,18 +17,21 @@ import {
   ScrollText,
   ShieldCheck,
   TimerOff,
+  Unplug,
   UserCheck,
+  FileWarning,
+  History,
 } from "lucide-react";
 import { EVALS } from "@/lib/evals";
 import { FadeUp } from "@/components/landing/FadeUp";
 import { CodeTabs } from "@/components/landing/CodeTabs";
 import { Architecture } from "@/components/landing/Architecture";
-import { BugTable, CleanTable } from "@/components/EvalTables";
+import { BlindBeforeAfter, BugTable, CleanTable } from "@/components/EvalTables";
 
 const GITHUB = "https://github.com/jainampatel22";
 const LINKEDIN = "https://www.linkedin.com/in/pateljainam";
 
-const STACK = ["Next.js", "TypeScript", "Tailwind CSS", "FastAPI", "Python", "pydantic", "httpx", "uvicorn", "pytest", "OpenAI (optional)", "Playwright", "Docker Compose"];
+const STACK = ["Next.js", "TypeScript", "Tailwind CSS", "FastAPI", "Python", "pydantic", "httpx", "SQLite", "PyYAML", "uvicorn", "pytest", "OpenAI (optional)", "Playwright", "Docker Compose"];
 
 const KINDS = [
   "Prepaid order with no captured payment",
@@ -44,6 +47,10 @@ const KINDS = [
   "Settlement past SLA",
   "Payout never received",
   "Payout short of settlement",
+  "Order repeated in the store export",
+  "Payment kept on a cancelled order",
+  "One payout carrying two settlements",
+  "Category with no contract rate",
 ];
 
 function SectionHead({ eyebrow, title, accent, sub }: { eyebrow: string; title: string; accent?: string; sub?: string }) {
@@ -280,7 +287,7 @@ export default function Landing() {
               <div aria-hidden className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-gradient-to-br from-jade/50 to-iris/60 blur-2xl" />
               <div className="relative">
                 <IconBadge icon={GitCompareArrows} />
-                <h3 className="mt-5 text-lg font-medium">Match: 13 kinds of mismatch</h3>
+                <h3 className="mt-5 text-lg font-medium">Match: {KINDS.length} kinds of mismatch</h3>
                 <p className="mt-2 text-[15px] leading-7 text-body">A deterministic engine returns expected, actual, money at risk and the evidence rows from every source.</p>
                 <div className="mt-6 flex flex-wrap gap-1.5">
                   {KINDS.map((k) => (
@@ -321,7 +328,7 @@ export default function Landing() {
                 <div className="max-w-md">
                   <IconBadge icon={UserCheck} />
                   <h3 className="mt-5 text-lg font-medium">A person approves what is risky</h3>
-                  <p className="mt-2 text-[15px] leading-7 text-body">Every dispute and every action over Rs 2,000 waits in a queue. Small ledger flags run on their own. The threshold is one env var.</p>
+                  <p className="mt-2 text-[15px] leading-7 text-body">Every dispute and every action over the customer's threshold waits in a queue. Small ledger flags run on their own. The policy is a few lines in the customer's YAML file.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 self-end text-xs">
                   {[
@@ -350,10 +357,13 @@ export default function Landing() {
             {[
               { icon: Ban, title: "No amount parameter", body: "draft_action takes only a discrepancy id. There is no way to pass it a number, so there is nothing to argue around." },
               { icon: ShieldCheck, title: "Amount guardrail", body: "Any rupee amount in model text must appear in that mismatch's tool results. If not, the text is replaced by a template and the block is logged." },
-              { icon: ClipboardCheck, title: "Human approval", body: "Disputes and actions over Rs 2,000 need a named reviewer. They can approve, reject or edit, and every edit is recorded." },
+              { icon: ClipboardCheck, title: "Human approval", body: "Disputes and actions over the customer's threshold (Rs 2,000 for this one) need a named reviewer. They can approve, reject or edit, and every edit is recorded." },
               { icon: Lock, title: "One way into the outbox", body: "A single execute function refuses unapproved risky actions. Calling the execute API on a pending dispute returns 409." },
               { icon: Fingerprint, title: "Hash-chained audit log", body: "Every tool call, guardrail block, approval, edit and execution is logged. Each entry carries the previous hash, so tampering shows." },
               { icon: Calculator, title: "Integer paise only", body: "Money is never a float. Rounding rules are written down and tested to the paisa, including GST on fees and TCS and TDS." },
+              { icon: Unplug, title: "A missing source is not zero", body: "If a portal times out, errors or sends half a file, the connector retries, then gives up. The run is marked incomplete and every check that needs that source is skipped, not counted as money at risk." },
+              { icon: FileWarning, title: "Bad rows are listed, not guessed", body: "Imported files are checked by header. Every rejected row is shown with its line number. A source with a rejected row is not used until it is fixed." },
+              { icon: History, title: "Re-runs are safe", body: "Runs, actions and approvals are in SQLite. Running the same period again reuses its actions, so nothing is drafted twice and no decision is undone." },
             ].map((c, i) => (
               <FadeUp key={c.title} delay={(i % 3) * 80}>
                 <div className="h-full rounded-2xl border border-line bg-canvas/60 p-7">
@@ -371,7 +381,7 @@ export default function Landing() {
       <section id="evals" className="scroll-mt-8 relative overflow-hidden py-24 sm:py-28">
         <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 h-[420px] w-[1100px] -translate-x-1/2 opacity-60 blur-3xl" style={{ background: "radial-gradient(40% 50% at 35% 30%, rgba(60,197,154,0.25), transparent 70%), radial-gradient(40% 50% at 65% 30%, rgba(123,131,242,0.25), transparent 70%)" }} />
         <div className="relative mx-auto max-w-6xl px-5">
-          <SectionHead eyebrow="Evals" title="Scored against" accent="ground truth" sub={`Three seeded datasets with known answers: ${datasets.map((d) => `${d.dataset} (${d.truth} mismatches)`).join(", ")}. A fourth run uses a writer that invents amounts on purpose.`} />
+          <SectionHead eyebrow="Evals" title="Scored against" accent="ground truth" sub={`Dev set: ${datasets.map((d) => `${d.dataset} (${d.truth})`).join(", ")}, across two customers, plus a run with a writer that invents amounts on purpose. Blind set: ${EVALS.blind.total} held-out cases written by someone who never saw the code.`} />
           <FadeUp className="mt-14 grid grid-cols-2 gap-4 lg:grid-cols-5">
             {[
               [minP.toFixed(3), "precision", "worst case, all datasets"],
@@ -390,10 +400,25 @@ export default function Landing() {
           <FadeUp className="mt-6 grid gap-4">
             <div className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-line px-5 py-4">
-                <h3 className="text-[15px] font-medium">Clean build</h3>
+                <h3 className="text-[15px] font-medium">Dev set</h3>
                 <span className="inline-flex items-center gap-1.5 text-xs text-jade-700"><BadgeCheck size={14} /> {EVALS.clean_pass ? "all PASS" : "has failures"}</span>
               </div>
               <CleanTable />
+            </div>
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="card p-7">
+                <div className="eyebrow">Blind held-out set</div>
+                <div className="mt-4 font-mono text-[46px] font-medium leading-none tracking-[-0.04em] text-ink">
+                  {EVALS.blind.passed}/{EVALS.blind.total}
+                </div>
+                <div className="mt-3 text-sm font-medium text-ink">cases pass, {EVALS.blind.money_error_paise} paise money error</div>
+                <p className="mt-2 text-sm leading-6 text-body">
+                  Twelve cases written by someone who never saw the code. The first run passed {EVALS.blind_before.passed} of {EVALS.blind_before.total}. It found real gaps: a store export that repeats an order, a payment kept on a cancelled order, a split refund, a replayed refund webhook and one payout carrying two settlements. I fixed them in the engine, in general, and left every expected value as written.
+                </p>
+              </div>
+              <div className="card overflow-hidden">
+                <BlindBeforeAfter />
+              </div>
             </div>
             <div className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-line px-5 py-4">
@@ -430,7 +455,7 @@ export default function Landing() {
 
       {/* 11. architecture */}
       <section className="mx-auto max-w-6xl px-5 pb-24 sm:pb-28">
-        <SectionHead eyebrow="Architecture" title="Amounts from code," accent="words from the model" sub="FastAPI service with mock partner portals, a Next.js dashboard, and an audit log on disk." />
+        <SectionHead eyebrow="Architecture" title="Amounts from code," accent="words from the model" sub="FastAPI service with mock partner portals or file imports, per-customer YAML config, SQLite for runs and approvals, and a Next.js dashboard." />
         <FadeUp className="mt-14">
           <Architecture />
         </FadeUp>

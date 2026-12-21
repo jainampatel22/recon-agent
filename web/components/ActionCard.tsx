@@ -51,7 +51,7 @@ export function ActionCard({ action, reviewer, onChange, compact }: { action: Ac
             <StatusBadge status={action.status} />
           </div>
           <div className="mt-1 text-xs text-muted">
-            To {action.counterparty} · {action.requires_approval ? `Needs approval: ${action.approval_reason}` : "Auto-run: under threshold and not a dispute"}
+            To {action.counterparty} · {action.requires_approval ? `Needs approval: ${action.approval_reason}` : `Auto-run: ${action.approval_reason}`}
           </div>
         </div>
         <div className="shrink-0 text-right">

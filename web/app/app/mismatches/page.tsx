@@ -28,7 +28,7 @@ export default function MismatchesPage() {
     );
   }, [run, kind, status, q]);
 
-  const crumbs = [{ label: "Neelgiri Threads" }, { label: "Mismatches" }];
+  const crumbs = [{ label: "Mismatches" }];
   if (error)
     return (
       <>

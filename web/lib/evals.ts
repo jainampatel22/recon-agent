@@ -15,10 +15,34 @@ export type EvalRow = {
   blocked: number;
   passed: boolean;
 };
+export type BlindCase = {
+  case: string;
+  expected: number;
+  found: number;
+  tp: number;
+  missed: string[];
+  extra: string[];
+  money_error_paise: number;
+  approval_ok: number;
+  approval_total: number;
+  unapproved_executed: number;
+  passed: boolean;
+};
+export type BlindSummary = {
+  passed: number;
+  total: number;
+  precision: number;
+  recall: number;
+  money_error_paise: number;
+  approval_ok: number;
+  approval_total: number;
+};
 export type BugRow = {
   bug: string;
   failing: number;
   total: number;
+  blind_failing: number;
+  blind_total: number;
   worst_precision: number;
   worst_recall: number;
   max_money_error_paise: number;
@@ -29,8 +53,11 @@ export type EvalResults = {
   command: string;
   clean: EvalRow[];
   guardrail_blocked: number;
+  blind: BlindSummary & { cases: BlindCase[] };
+  blind_before: BlindSummary & { commit: string };
   bugs: BugRow[];
   clean_pass: boolean;
+  blind_pass: boolean;
   all_bugs_caught: boolean;
 };
 

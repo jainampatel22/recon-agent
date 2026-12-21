@@ -2,18 +2,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ClipboardCheck, FlaskConical, LayoutDashboard, Menu, ScrollText, SearchCheck, X } from "lucide-react";
-import { api } from "@/lib/api";
+import { ArrowLeft, ClipboardCheck, FileUp, FlaskConical, LayoutDashboard, Menu, ScrollText, SearchCheck, Settings, X } from "lucide-react";
+import { api, SOURCE_NAME, type Health } from "@/lib/api";
+import { WorkspaceContext } from "@/lib/workspace";
 
 const NAV = [
   { href: "/app", label: "Overview", icon: LayoutDashboard, match: (p: string) => p === "/app" },
   { href: "/app/mismatches", label: "Mismatches", icon: SearchCheck, match: (p: string) => p.startsWith("/app/mismatches") },
   { href: "/app/approvals", label: "Approvals", icon: ClipboardCheck, match: (p: string) => p.startsWith("/app/approvals") },
   { href: "/app/audit", label: "Audit log", icon: ScrollText, match: (p: string) => p.startsWith("/app/audit") },
+  { href: "/app/imports", label: "Imports", icon: FileUp, match: (p: string) => p.startsWith("/app/imports") },
   { href: "/app/evals", label: "Evals", icon: FlaskConical, match: (p: string) => p.startsWith("/app/evals") },
+  { href: "/app/settings", label: "Settings", icon: Settings, match: (p: string) => p.startsWith("/app/settings") },
 ];
-
-type Health = { llm_mode: string; dataset: string };
 
 function Wordmark() {
   return (
@@ -35,7 +36,7 @@ function SidebarBody({ path, pending, health, onNavigate }: { path: string; pend
         <div className="mt-4 rounded-xl border border-line bg-canvas px-3 py-2">
           <div className="flex items-center gap-2 text-xs font-medium text-ink">
             <span className="h-2 w-2 shrink-0 rounded-full bg-gradient-to-br from-jade to-iris" />
-            Neelgiri Threads · fictional
+            {health?.customer_name ?? "Neelgiri Threads"} · fictional
           </div>
           <div className="mt-0.5 pl-4 text-[11px] text-muted">Workspace</div>
         </div>
@@ -70,6 +71,12 @@ function SidebarBody({ path, pending, health, onNavigate }: { path: string; pend
           </span>
           {health ? <span className="truncate font-mono text-[11px] text-muted">{health.dataset}</span> : null}
         </div>
+        {health?.outage.source ? (
+          <Link href="/app/settings" className="flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            Simulated outage: {SOURCE_NAME[health.outage.source]}
+          </Link>
+        ) : null}
         <Link href="/" className="inline-flex items-center gap-1.5 text-xs text-body hover:text-ink">
           <ArrowLeft size={13} /> Back to site
         </Link>
@@ -88,10 +95,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
     api<unknown[]>("/api/actions?status=pending_approval").then((a) => setPending(a.length)).catch(() => setPending(null));
   }, [path]);
   useEffect(() => {
-    api<Health>("/api/health").then(setHealth).catch(() => setHealth(null));
+    const loadHealth = () => api<Health>("/api/health").then(setHealth).catch(() => setHealth(null));
+    loadHealth();
+    window.addEventListener("health-changed", loadHealth);
     const refresh = () => api<unknown[]>("/api/actions?status=pending_approval").then((a) => setPending(a.length)).catch(() => {});
     window.addEventListener("actions-changed", refresh);
-    return () => window.removeEventListener("actions-changed", refresh);
+    return () => {
+      window.removeEventListener("actions-changed", refresh);
+      window.removeEventListener("health-changed", loadHealth);
+    };
   }, []);
   useEffect(() => setOpen(false), [path]);
 
@@ -128,7 +140,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
               "radial-gradient(40% 70% at 30% 0%, rgba(60,197,154,0.16), transparent 70%), radial-gradient(40% 70% at 75% 0%, rgba(123,131,242,0.16), transparent 70%)",
           }}
         />
-        <main className="relative mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-8 lg:pt-8">{children}</main>
+        <main className="relative mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-8 lg:pt-8">
+          <WorkspaceContext.Provider value={health}>{children}</WorkspaceContext.Provider>
+        </main>
       </div>
     </div>
   );

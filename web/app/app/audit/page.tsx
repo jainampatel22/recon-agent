@@ -48,7 +48,7 @@ export default function AuditPage() {
     );
   }, [data, filter, actor, q]);
 
-  const crumbs = [{ label: "Neelgiri Threads" }, { label: "Audit log" }];
+  const crumbs = [{ label: "Audit log" }];
   if (error)
     return (
       <>

@@ -4,9 +4,9 @@ const BOXES: Box[] = [
   { x: 20, y: 40, w: 180, h: 70, title: "Store OMS", sub: "JSON · rupee strings" },
   { x: 20, y: 150, w: 180, h: 70, title: "Payment gateway", sub: "webhook log · paise" },
   { x: 20, y: 260, w: 180, h: 70, title: "Marketplace", sub: "CSV report + payouts" },
-  { x: 260, y: 150, w: 180, h: 70, title: "Connectors", sub: "page through, parse to paise" },
+  { x: 260, y: 150, w: 180, h: 70, title: "Connectors", sub: "retry, parse · or file import" },
   { x: 500, y: 150, w: 180, h: 70, title: "Typed tools", sub: "pydantic in and out" },
-  { x: 740, y: 40, w: 180, h: 70, title: "Matching engine", sub: "13 kinds · integer paise", tone: "jade" },
+  { x: 740, y: 40, w: 180, h: 70, title: "Matching engine", sub: "customer YAML · integer paise", tone: "jade" },
   { x: 740, y: 150, w: 180, h: 70, title: "Writer", sub: "OpenAI or rule-based", tone: "iris" },
   { x: 740, y: 260, w: 180, h: 70, title: "Amount guardrail", sub: "allow-list of tool amounts", tone: "iris" },
   { x: 980, y: 150, w: 180, h: 70, title: "Approval gate", sub: "one execute path · outbox", tone: "navy" },
@@ -23,7 +23,7 @@ const TONE = {
 export function Architecture() {
   return (
     <div className="card overflow-x-auto p-4 sm:p-6">
-      <svg viewBox="0 0 1200 440" className="h-auto w-full min-w-[820px]" role="img" aria-label="Architecture: three partner portals feed connectors, typed tools, the matching engine and the writer. Amounts flow from the engine and words flow through the guardrail into the approval gate. Every call and decision goes to a hash-chained audit log.">
+      <svg viewBox="0 0 1200 440" className="h-auto w-full min-w-[820px]" role="img" aria-label="Architecture: three partner portals feed connectors, typed tools, the matching engine and the writer. Amounts flow from the engine and words flow through the guardrail into the approval gate. Runs, actions, approvals and a hash-chained audit log are stored in SQLite.">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0 0 L10 5 L0 10 z" fill="#B7BCC8" />
@@ -79,10 +79,10 @@ export function Architecture() {
           <rect x="260" y="380" width="900" height="48" rx="14" fill="#fafbfc" stroke="#E7E9EE" />
           <circle cx="280" cy="404" r="3.5" fill="#14161F" />
           <text x="292" y="408" fontSize="14" fontWeight="500" fill="#14161F" fontFamily="var(--font-geist-sans), sans-serif">
-            Audit log
+            SQLite
           </text>
-          <text x="370" y="408" fontSize="12" fill="#8A90A0" fontFamily="var(--font-geist-sans), sans-serif">
-            append-only JSONL · each entry carries the previous entry&apos;s hash · tool calls, guardrail blocks, approvals, edits, executions
+          <text x="350" y="408" fontSize="12" fill="#8A90A0" fontFamily="var(--font-geist-sans), sans-serif">
+            runs · mismatches · actions · approvals · hash-chained audit log of every tool call, guardrail block, approval and execution
           </text>
         </g>
       </svg>
