@@ -10,7 +10,7 @@ from recon.connectors.mock_services import create_mock_app
 from recon.engine import expected_line, reconcile
 from recon.config import load_customer
 from recon.models import (
-    GatewayRefund, Kind, Order, Payment, PaymentsBundle, SettlementsBundle, StoreRefund,
+    GatewayRefund, Kind, Order, Payment, PaymentsBundle, Payout, SettlementLine, SettlementsBundle, StoreRefund,
 )
 
 AS_OF = date(2026, 12, 14)
@@ -87,6 +87,58 @@ def test_marketplace_return_line_math_mirrors_sale():
     assert ret["commission_paise"] == -sale["commission_paise"]
     assert ret["tcs_paise"] == -sale["tcs_paise"]
     assert ret["shipping_paise"] == 0
+
+
+def refund(amount, rid="rfnd_1", event="e1", pid="pay_1"):
+    return GatewayRefund(event_id=event, refund_id=rid, payment_id=pid, amount_paise=amount,
+                         created_on=date(2026, 12, 4))
+
+
+def test_duplicate_store_order_counts_once():
+    r = run([order(), order()], [pay()])
+    assert kinds(r) == {(Kind.DUPLICATE_STORE_ORDER, "NT-1"): 0}
+    assert r.orders_total == 1
+
+
+def test_split_refund_checks_each_part():
+    r = run([order(refunds=[50000, 30000])], [pay()], [refund(50000)])
+    assert kinds(r) == {(Kind.REFUND_NOT_PROCESSED, "NT-1"): 30000}
+    both = run([order(refunds=[50000, 30000])], [pay()], [refund(50000), refund(30000, rid="rfnd_2")])
+    assert both.discrepancies == []
+
+
+def test_replayed_refund_webhook_is_flagged_and_counted_once():
+    r = run([order(refunds=[50000])], [pay()], [refund(50000), refund(50000, event="e2")])
+    assert kinds(r) == {(Kind.DUPLICATE_WEBHOOK, "rfnd_1"): 0}
+
+
+def test_cancelled_order_with_captured_payment_is_owed_back():
+    cancelled = order(status="cancelled", delivered_on=None)
+    assert kinds(run([cancelled], [pay()])) == {(Kind.PAYMENT_CAPTURED_FOR_CANCELLED_ORDER, "NT-1"): 129900}
+    refunded = order(status="cancelled", delivered_on=None, refunds=[129900])
+    assert run([refunded], [pay()], [refund(129900)]).discrepancies == []
+
+
+def _line(oid, payout, net, day=5):
+    return SettlementLine(line_no=1, order_id=oid, line_type="sale", settlement_date=date(2026, 12, day),
+                          payout_id=payout, sale_paise=0, commission_rate_bps=0, commission_paise=0,
+                          commission_gst_paise=0, shipping_paise=0, shipping_gst_paise=0, tcs_paise=0, tds_paise=0,
+                          net_paise=net)
+
+
+def test_payout_that_carries_two_settlements_is_not_a_missing_payout():
+    lines = [_line("A", "PO-1", 100000), _line("B", "PO-2", 50000, day=6)]
+    payouts = [Payout(payout_id="PO-1", amount_paise=150000, utr="U1", credited_on=date(2026, 12, 7))]
+    r = reconcile([], PaymentsBundle(payments=[], refunds=[]), SettlementsBundle(lines=lines, payouts=payouts),
+                  AS_OF, CONFIG)
+    assert kinds(r) == {(Kind.PAYOUT_COMBINED_SETTLEMENTS, "PO-1"): 0}
+
+
+def test_unknown_category_is_reported_not_guessed():
+    o = order(channel="marketplace", category="garden")
+    r = reconcile([o], PaymentsBundle(payments=[], refunds=[]), SettlementsBundle(lines=[], payouts=[]),
+                  AS_OF, CONFIG)
+    assert kinds(r) == {(Kind.UNKNOWN_CATEGORY, "NT-1"): 0}
 
 
 def _load(name):

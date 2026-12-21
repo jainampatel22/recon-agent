@@ -70,6 +70,17 @@ _TEMPLATES: dict[Kind, str] = {
                          "payout register. {risk} has not reached the bank.",
     Kind.PAYOUT_SHORT: "Payout {key} credited {actual}, but the settlement report for it adds up to {expected}. "
                        "{risk} was held back without explanation.",
+    Kind.DUPLICATE_STORE_ORDER: "Order {key} appears more than once in the store export. Counting every copy would "
+                                "book {actual} instead of {expected}. The engine kept one copy, so no cash is at "
+                                "risk, but the export should be checked.",
+    Kind.PAYMENT_CAPTURED_FOR_CANCELLED_ORDER: "Order {key} is cancelled in the store, but the gateway still holds "
+                                               "{actual} captured for it with no refund. The customer is owed {risk}.",
+    Kind.PAYOUT_COMBINED_SETTLEMENTS: "Bank payout {key} credited {actual}, but its own settlement adds up to "
+                                      "{expected}. The difference matches a settlement that has no payout line of its "
+                                      "own, so both were paid in one transfer. No cash is missing, but the payout "
+                                      "register needs correcting.",
+    Kind.UNKNOWN_CATEGORY: "Order {key} is in a category with no commission rate in this customer's config, so its "
+                           "marketplace lines were not checked. Add the rate to the config and run again.",
 }
 
 _DRAFTS: dict[str, str] = {

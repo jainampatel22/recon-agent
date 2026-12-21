@@ -93,6 +93,10 @@ ACTION_FOR_KIND: dict[Kind, tuple[ActionType, str]] = {
     Kind.SETTLEMENT_DELAYED: ("raise_dispute", "Marketplace seller support"),
     Kind.MISSING_PAYOUT: ("raise_dispute", "Marketplace seller support"),
     Kind.PAYOUT_SHORT: ("raise_dispute", "Marketplace seller support"),
+    Kind.DUPLICATE_STORE_ORDER: ("flag_for_finance", "Finance team"),
+    Kind.PAYMENT_CAPTURED_FOR_CANCELLED_ORDER: ("mark_refund", "Customer support"),
+    Kind.PAYOUT_COMBINED_SETTLEMENTS: ("flag_for_finance", "Finance team"),
+    Kind.UNKNOWN_CATEGORY: ("flag_for_finance", "Finance team"),
 }
 
 

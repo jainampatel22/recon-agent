@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 class StoreRefund(BaseModel):
     refund_ref: str
     amount_paise: int
-    refunded_on: date
+    refunded_on: date | None = None
 
 
 class Order(BaseModel):
@@ -97,6 +97,10 @@ class Kind(str, Enum):
     SETTLEMENT_DELAYED = "settlement_delayed"
     MISSING_PAYOUT = "missing_payout"
     PAYOUT_SHORT = "payout_short"
+    DUPLICATE_STORE_ORDER = "duplicate_store_order"
+    PAYMENT_CAPTURED_FOR_CANCELLED_ORDER = "payment_captured_for_cancelled_order"
+    PAYOUT_COMBINED_SETTLEMENTS = "payout_combined_settlements"
+    UNKNOWN_CATEGORY = "unknown_category"
 
 
 KIND_LABELS: dict[Kind, str] = {
@@ -113,6 +117,10 @@ KIND_LABELS: dict[Kind, str] = {
     Kind.SETTLEMENT_DELAYED: "Marketplace settlement past SLA",
     Kind.MISSING_PAYOUT: "Settled payout never received",
     Kind.PAYOUT_SHORT: "Payout received is short of settlement",
+    Kind.DUPLICATE_STORE_ORDER: "Order appears more than once in the store export",
+    Kind.PAYMENT_CAPTURED_FOR_CANCELLED_ORDER: "Payment captured for a cancelled order",
+    Kind.PAYOUT_COMBINED_SETTLEMENTS: "One bank payout carries more than one settlement",
+    Kind.UNKNOWN_CATEGORY: "Category has no commission rate in the customer config",
 }
 
 
@@ -139,6 +147,7 @@ class MatchResult(BaseModel):
     orders_total: int
     orders_matched: int
     orders_pending: int
+    orders_unchecked: int = 0  # orders whose source failed, so no check ran
     discrepancies: list[Discrepancy]
     money_at_risk_paise: int
     checked_paise: int
