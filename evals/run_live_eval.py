@@ -6,7 +6,9 @@ guardrail must block each one), and what else it got wrong.
 
   set -a; . path/to/gemini.env; set +a
   .venv/bin/python evals/run_live_eval.py             dev set + blind set
-  .venv/bin/python evals/run_live_eval.py --report    rebuild the report from recorded replies only
+  .venv/bin/python evals/run_live_eval.py --retry-failed   ask again where a call timed out or failed
+  LIVE_EVAL_MODEL=gemini-3.5-flash-lite .venv/bin/python evals/run_live_eval.py --report
+                                                      rebuild the report from recorded replies, offline
 
 Free-tier keys have low rate limits, so calls are paced (LIVE_EVAL_SLEEP_S, default 4.5s)
 and a 429 waits and retries. The per-call timeout is 30s here (LIVE_EVAL_TIMEOUT_S) instead of the
@@ -334,7 +336,8 @@ def main() -> int:
 
     slug = re.sub(r"[^a-z0-9.-]+", "-", model.lower())
     out_md = ROOT / "evals" / "results" / f"live-{slug}.md"
-    out_md.write_text(f"```\n$ .venv/bin/python evals/run_live_eval.py\n{report}\n```\n")
+    cmd = " ".join([".venv/bin/python evals/run_live_eval.py", *sys.argv[1:]])
+    out_md.write_text(f"```\n$ {cmd}\n{report}\n```\n")
     errors = {}
     for s in (dev_reviews + blind_reviews):
         if s["error"]:

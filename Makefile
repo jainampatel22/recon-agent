@@ -7,7 +7,7 @@ WEB_PORT ?= 3201
 WEB_ORIGINS ?= http://localhost:$(WEB_PORT),http://127.0.0.1:$(WEB_PORT)
 export API_PORT WEB_PORT WEB_ORIGINS
 
-.PHONY: setup test eval seed ingest api web build demo screenshots clean backup restore db-check deploy-local smoke mcp mcp-test
+.PHONY: setup test eval eval-live eval-live-report seed ingest api web build demo screenshots clean backup restore db-check deploy-local smoke mcp mcp-test
 
 setup: .venv/.ok web/node_modules/.ok
 
@@ -25,6 +25,14 @@ test: .venv/.ok
 
 eval: .venv/.ok
 	$(PY) evals/run_eval.py $(if $(BUG),--bug $(BUG))
+
+# The eval with a real model writing (needs GEMINI_API_KEY or another key; slow, paced for a free tier).
+eval-live: .venv/.ok
+	$(PY) evals/run_live_eval.py $(if $(RETRY),--retry-failed)
+
+# Rebuild the live-model report from the recorded replies in evals/results/live-calls.jsonl. No key, no network.
+eval-live-report: .venv/.ok
+	LIVE_EVAL_MODEL=$${LIVE_EVAL_MODEL:-gemini-3.5-flash-lite} $(PY) evals/run_live_eval.py --report
 
 # Reconcile a folder of real export CSVs: make ingest DIR=fixtures/real-shapes AS_OF=2026-12-14
 ingest: .venv/.ok
