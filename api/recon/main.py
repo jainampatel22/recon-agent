@@ -12,9 +12,11 @@ rule-based writer, so a cold start never spends model calls.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 from datetime import date, datetime, timezone
@@ -83,6 +85,64 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+# Public demo on serverless: several instances answer one visitor, each with its own /tmp database.
+# The browser keeps a short journal of the decisions it made (approve, reject, edit, outage switch) and
+# sends it with every request; an instance replays the ones it has not seen, through the same functions
+# and guardrails as the real call. Off unless on Vercel or RECON_DEMO_JOURNAL=1.
+JOURNAL_MAX = 50
+APPLIED_OPS: set[str] = set()
+_JOURNAL_ROUTES = [
+    ("POST", re.compile(r"^/api/actions/([^/]+)/approve$"), "approve"),
+    ("POST", re.compile(r"^/api/actions/([^/]+)/reject$"), "reject"),
+    ("PATCH", re.compile(r"^/api/actions/([^/]+)$"), "edit"),
+    ("POST", re.compile(r"^/api/demo/outage$"), "outage"),
+]
+
+
+def journal_on() -> bool:
+    return ON_VERCEL or os.environ.get("RECON_DEMO_JOURNAL") == "1"
+
+
+def _apply_journal_entry(method: str, path: str, body: dict) -> None:
+    for m, pattern, op in _JOURNAL_ROUTES:
+        match = pattern.match(path)
+        if m != method or not match:
+            continue
+        if op == "outage":
+            set_outage(Outage(**body))
+        elif op == "edit":
+            e = EditBody(**body)
+            ACTIONS.edit(match.group(1), e.reviewer, e.message, e.amount_paise)
+        else:
+            r = Review(**body)
+            (ACTIONS.approve if op == "approve" else ACTIONS.reject)(match.group(1), r.reviewer, r.note)
+        return
+
+
+def replay_journal(header: str) -> int:
+    """Apply journal entries this instance has not seen. Returns how many were applied."""
+    try:
+        entries = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))[-JOURNAL_MAX:]
+    except ValueError:
+        return 0
+    applied = 0
+    for e in entries if isinstance(entries, list) else []:
+        op_id = str(e.get("id", "")) if isinstance(e, dict) else ""
+        if not op_id or op_id in APPLIED_OPS:
+            continue
+        APPLIED_OPS.add(op_id)
+        try:
+            current_run()
+            _apply_journal_entry(str(e.get("method", "")).upper(), str(e.get("path", "")), e.get("body") or {})
+            applied += 1
+        except (KeyError, GuardrailError, ValueError, TypeError, HTTPException):
+            pass  # already decided here, or no longer valid: the guardrails answer the same as for a real call
+    if applied:
+        AUDIT.append(actor="system", event="demo_replay",
+                     detail=f"public demo: replayed {applied} decision(s) this browser made on another instance")
+    return applied
+
+
 @app.middleware("http")
 async def request_log(request: Request, call_next):
     rid = new_request_id(request.headers.get("x-request-id"))
@@ -90,6 +150,11 @@ async def request_log(request: Request, call_next):
     ip_token = CLIENT_IP.set(client_ip(request))
     timer = Timer()
     try:
+        if journal_on():
+            if journal := request.headers.get("x-demo-journal"):
+                replay_journal(journal)
+            if op_id := request.headers.get("x-demo-op"):
+                APPLIED_OPS.add(op_id)  # this instance applies it now; never replay it here
         response = await call_next(request)
     except sqlite3.OperationalError as exc:  # locked or busy: someone else holds the write lock
         log("db_busy", logging.ERROR, method=request.method, path=request.url.path, error=str(exc))
