@@ -1,4 +1,4 @@
-"""Read-only routes for AI assistants, used by the MCP server in mcp/.
+"""Read-only routes for assistants (MCP clients), used by the MCP server in mcp/.
 
 Every route needs `Authorization: Bearer <RECON_READ_TOKEN>`. There is no route here
 that approves, rejects, edits or executes anything, and none that starts a run: an

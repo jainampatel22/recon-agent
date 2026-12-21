@@ -1,6 +1,6 @@
 """MCP server for recon-agent, over stdio, built on the official `mcp` Python SDK.
 
-It lets an AI assistant read mismatches, explanations and drafted actions, and see
+It lets an assistant (any MCP client) read mismatches, explanations and drafted actions, and see
 what is waiting for approval. It cannot approve, reject, edit, execute or start a
 run: those stay with a person in the dashboard. See "MCP server" in the README.
 

@@ -498,7 +498,7 @@ export default function Landing() {
               <div className="h-full rounded-2xl border border-line bg-canvas/60 p-7">
                 <IconBadge icon={Bot} />
                 <h3 className="mt-5 text-lg font-medium">MCP server, read-only</h3>
-                <p className="mt-2 text-[15px] leading-7 text-body">An AI assistant can list mismatches, read the evidence and the explanation, see the drafted action and the approval queue. It cannot approve or execute. Moving money stays a decision a person makes in the dashboard.</p>
+                <p className="mt-2 text-[15px] leading-7 text-body">An assistant connected over MCP can list mismatches, read the evidence and the explanation, see the drafted action and the approval queue. It cannot approve or execute. Moving money stays a decision a person makes in the dashboard.</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {["list_mismatches", "get_mismatch", "explain_mismatch", "draft_action", "list_pending_approvals"].map((t) => (
                     <span key={t} className="rounded-full bg-white px-3 py-1 font-mono text-xs text-ink ring-1 ring-line">{t}</span>

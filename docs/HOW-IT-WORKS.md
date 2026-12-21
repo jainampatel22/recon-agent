@@ -110,7 +110,7 @@ Say the gateway returns 503. `get_with_retry` tries three times and raises `Sour
 ## MCP: an assistant asks a question
 
 ```
-assistant (Claude Desktop, any MCP client)
+assistant (any MCP client)
   -- stdio JSON-RPC: tools/call list_pending_approvals -->  mcp/recon_mcp.py  list_pending_approvals -> _get
   -- HTTP GET /api/agent/approvals/pending, Authorization: Bearer <RECON_MCP_TOKEN> -->
                                                            api/recon/agent_api.py  require_read_token

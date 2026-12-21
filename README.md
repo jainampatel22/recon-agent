@@ -14,7 +14,7 @@ v3 is about operating it, not about the engine. The eval numbers did not change.
 - **Health and readiness.** `/api/health` reports the database, the loaded config and the age of the last run. `/api/ready` checks the database is intact, writable and migrated.
 - **Observability.** One JSON log line per event with a request id, passed on to the portals. `/api/metrics` in Prometheus format: runs, run duration, mismatches, money at risk, source failures by kind, approvals pending and their age, actions executed. Alert rules in `deploy/prometheus/alerts.yml` for a failing source, a rejected credential, a stale run, approvals piling up, and the database.
 - **Incident drill.** I broke four things on purpose (gateway 500s, an expired gateway key, a locked database, a corrupt database) and wrote down what I saw in [docs/POSTMORTEM-2026-12-drill.md](docs/POSTMORTEM-2026-12-drill.md). Two real weaknesses came out of it and are fixed with tests: an expired key looked exactly like an outage, and a damaged database passed the readiness check. Also fixed: reads blocked by a held write lock (now WAL), and bare 500s for database errors (now 503 with a reason).
-- **MCP server.** `mcp/` lets an AI assistant list and read mismatches, explanations, drafted actions and the approval queue over stdio, with a read-only token. It cannot approve or execute anything. See [MCP server](#mcp-server).
+- **MCP server.** `mcp/` lets an assistant (any MCP client) list and read mismatches, explanations, drafted actions and the approval queue over stdio, with a read-only token. It cannot approve or execute anything. See [MCP server](#mcp-server).
 
 ## What changed in v2
 
@@ -119,7 +119,7 @@ flowchart LR
   UI[Next.js dashboard]
   Human((Finance reviewer))
   MCP[MCP server<br/>read-only tools]
-  AI((AI assistant))
+  AI((Assistant<br/>MCP client))
 
   S & G & M --> C --> T
   F -- POST /api/imports --> T
@@ -363,7 +363,7 @@ To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_A
 
 ## MCP server
 
-`mcp/recon_mcp.py` is an MCP server over stdio, built on the official `mcp` Python SDK (2.4.0, installed in the venv). It gives an AI assistant five tools:
+`mcp/recon_mcp.py` is an MCP server over stdio, built on the official `mcp` Python SDK (2.4.0, installed in the venv). It gives an assistant five tools:
 
 | Tool | What it returns |
 |---|---|
