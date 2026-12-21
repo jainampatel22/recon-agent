@@ -8,9 +8,13 @@
 
 Outage switch (demo and tests): app.state.outage = {"source": "gateway", "mode": "down"}
   down      every request to that portal returns 503
+  error     every request to that portal returns 500 (a bug on their side)
   partial   the first page is served, later pages fail (marketplace: CSV cut off mid-row)
   timeout   requests hang longer than the client waits
 Start with one already set via RECON_OUTAGE=gateway:down.
+
+Gateway key: if MOCK_GATEWAY_KEY is set, the gateway answers 401 unless the request
+carries "Authorization: Bearer <that key>", like a real gateway after a key expires.
 """
 from __future__ import annotations
 
@@ -19,11 +23,11 @@ import os
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 
 SOURCES = ("store", "gateway", "marketplace")
-MODES = ("down", "partial", "timeout")
+MODES = ("down", "error", "partial", "timeout")
 HANG_S = float(os.environ.get("MOCK_HANG_S", "6"))
 
 
@@ -44,6 +48,8 @@ def create_mock_app(dataset_dir: Path) -> FastAPI:
             return None
         if out["mode"] == "down":
             raise HTTPException(503, f"{source} portal unavailable (simulated)")
+        if out["mode"] == "error":
+            raise HTTPException(500, f"{source} portal internal error (simulated)")
         if out["mode"] == "timeout":
             time.sleep(HANG_S)
             raise HTTPException(504, f"{source} portal timed out (simulated)")
@@ -62,6 +68,11 @@ def create_mock_app(dataset_dir: Path) -> FastAPI:
         chunk = rows[start:start + per_page]
         return {"orders": chunk, "page": page, "has_more": start + per_page < len(rows)}
 
+    def gateway_key(authorization: str | None = Header(None)) -> None:
+        expected = os.environ.get("MOCK_GATEWAY_KEY")
+        if expected and authorization != f"Bearer {expected}":
+            raise HTTPException(401, "invalid or expired API key")
+
     def collection(rows: list[dict], skip: int, count: int) -> dict:
         items = rows[skip:skip + count]
         body = {"entity": "collection", "count": len(items), "items": items}
@@ -69,11 +80,11 @@ def create_mock_app(dataset_dir: Path) -> FastAPI:
             body["items"] = items[: len(items) // 2]  # page arrives cut short, count still says full
         return body
 
-    @app.get("/gateway/v1/payments")
+    @app.get("/gateway/v1/payments", dependencies=[Depends(gateway_key)])
     def gateway_payments(skip: int = 0, count: int = Query(10, ge=1, le=100)):
         return collection(load("gateway_events.json")["payments"], skip, count)
 
-    @app.get("/gateway/v1/refunds")
+    @app.get("/gateway/v1/refunds", dependencies=[Depends(gateway_key)])
     def gateway_refunds(skip: int = 0, count: int = Query(10, ge=1, le=100)):
         return collection(load("gateway_events.json")["refunds"], skip, count)
 

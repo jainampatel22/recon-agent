@@ -39,12 +39,13 @@ class SourceError(Exception):
 
 
 def get_with_retry(http: httpx.Client, source: str, path: str, params: dict | None = None,
-                   check: Callable[[httpx.Response], str | None] | None = None) -> httpx.Response:
+                   check: Callable[[httpx.Response], str | None] | None = None,
+                   headers: dict | None = None) -> httpx.Response:
     """GET with retries. `check` looks for partial data and returns a problem string, or None if complete."""
     delay = float(os.environ.get("SOURCE_BACKOFF_S", "0.5"))
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            r = http.get(path, params=params)
+            r = http.get(path, params=params, headers=headers)
             if 400 <= r.status_code < 500:  # a 4xx will not fix itself; do not retry
                 raise SourceError(source, f"HTTP {r.status_code} from {path}", attempt)
             problem = f"HTTP {r.status_code} from {path}" if r.status_code >= 500 else (check(r) if check else None)
@@ -130,12 +131,15 @@ class StoreConnector:
 class GatewayConnector:
     def __init__(self, http: httpx.Client):
         self.http = http
+        key = os.environ.get("GATEWAY_API_KEY")
+        self.headers = {"Authorization": f"Bearer {key}"} if key else None
 
     def _all(self, path: str) -> list[dict]:
         items: list[dict] = []
         skip = 0
         while True:
-            batch = get_with_retry(self.http, "gateway", path, {"skip": skip, "count": 100}, _full_page).json()["items"]
+            batch = get_with_retry(self.http, "gateway", path, {"skip": skip, "count": 100}, _full_page,
+                                   self.headers).json()["items"]
             items.extend(batch)
             if len(batch) < 100:
                 return items

@@ -54,6 +54,7 @@ function OutageSwitch() {
           Failure
           <select aria-label="Failure" value={mode} onChange={(e) => setMode(e.target.value)} className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">
             <option value="down">Down (HTTP 503)</option>
+            <option value="error">Server error (HTTP 500)</option>
             <option value="partial">Partial data</option>
             <option value="timeout">Timeout (slow, about 10 s)</option>
           </select>
