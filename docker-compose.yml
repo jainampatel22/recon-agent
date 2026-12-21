@@ -26,6 +26,7 @@ services:
       - "8201:8201"
     depends_on:
       - mocks
+    restart: unless-stopped
 
   web:
     build:
@@ -35,7 +36,9 @@ services:
     ports:
       - "3201:3201"
     depends_on:
-      - api
+      api:
+        condition: service_healthy   # Dockerfile HEALTHCHECK calls /api/ready
+    restart: unless-stopped
 
 volumes:
   recon-data:
