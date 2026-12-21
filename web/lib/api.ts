@@ -1,4 +1,8 @@
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8201";
+// Same origin by default: next.config.ts rewrites /api/* to the FastAPI service.
+// Set NEXT_PUBLIC_API_URL only to call the API directly from the browser.
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "";
+
+export const LIVE_URL = "https://recon-agent.vercel.app";
 
 export type Evidence = { source: "store" | "marketplace" | "gateway" | "contract"; ref: string; fields: Record<string, string | number | null> };
 
@@ -32,7 +36,7 @@ export type Discrepancy = {
   actual_paise: number | null;
   money_at_risk_paise: number;
   evidence: Evidence[];
-  explanation: { text: string; source: string; blocked_amounts_paise: number[] } | null;
+  explanation: { text: string; source: string; blocked_amounts_paise: number[]; fallback_reason?: string | null } | null;
   action: Action | null;
 };
 
@@ -73,7 +77,24 @@ export type RunListItem = {
 
 export type Outage = { source: SourceFailure["source"] | null; mode: "down" | "partial" | "timeout" | null };
 
-export type Health = { llm_mode: string; dataset: string; customer: string; customer_name: string; outage: Outage };
+export type Health = {
+  llm_mode: string;
+  llm?: { mode: "demo" | "live"; provider: string | null; model: string | null };
+  public_demo?: boolean;
+  dataset: string;
+  customer: string;
+  customer_name: string;
+  outage: Outage;
+};
+
+// Who wrote a piece of text: "demo" (rule-based), "live: <model>", or "fallback" (template after the
+// live model was skipped, failed or quoted an amount no tool produced).
+export function writerLabel(source: string): { label: string; tone: "demo" | "live" | "fallback" } {
+  if (source.startsWith("live")) return { label: source, tone: "live" };
+  if (source === "fallback") return { label: "demo fallback", tone: "fallback" };
+  if (source === "openai") return { label: "live: openai", tone: "live" };
+  return { label: "demo", tone: "demo" };
+}
 
 export type CustomerConfig = {
   slug: string;

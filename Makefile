@@ -2,10 +2,10 @@ PY := $(CURDIR)/.venv/bin/python
 # Ports: override per run, e.g. make demo API_PORT=8202 WEB_PORT=3202
 API_PORT ?= 8201
 WEB_PORT ?= 3201
-# The browser calls the API at this URL, and the API allows the web origin, so both follow the ports.
-NEXT_PUBLIC_API_URL ?= http://127.0.0.1:$(API_PORT)
+# The browser calls /api/* on the web origin and Next forwards it to 127.0.0.1:$(API_PORT)
+# (web/next.config.ts), so the web build follows API_PORT. CORS still allows the web origin.
 WEB_ORIGINS ?= http://localhost:$(WEB_PORT),http://127.0.0.1:$(WEB_PORT)
-export API_PORT WEB_PORT NEXT_PUBLIC_API_URL WEB_ORIGINS
+export API_PORT WEB_PORT WEB_ORIGINS
 
 .PHONY: setup test eval seed ingest api web build demo screenshots clean backup restore db-check deploy-local smoke mcp mcp-test
 
