@@ -11,7 +11,8 @@ action gate) against the mock portals and scores it against truth.json:
 
 Then it re-runs with each seeded bug (RECON_BUG) and checks the eval fails.
 
-  python evals/run_eval.py                 clean run + seeded bug checks
+  python evals/run_eval.py                 dev set + blind set + seeded bug checks
+  python evals/run_eval.py --blind-only    only the blind held-out set
   python evals/run_eval.py --bug ignore-tcs   run one broken build and show its scores
 
 The clean run also writes the numbers to web/lib/eval-latest.json, which the
@@ -42,7 +43,7 @@ from recon.connectors.mock_services import create_mock_app  # noqa: E402
 from recon.guardrails import check_text_amounts  # noqa: E402
 from recon.llm import TemplateWriter  # noqa: E402
 
-DATASETS = ["demo-week", "dense", "clean"]
+DATASETS = ["demo-week", "dense", "clean", "kesar-week"]
 BUGS = ["ignore-tcs", "double-count-refund", "skip-approval"]
 DEV_CUSTOMER = "neelgiri-threads"
 # The blind writer assumed a different approval policy (see config/customers/blind-assumptions.yaml).
@@ -103,9 +104,9 @@ def run_dataset(d: Path, config: CustomerConfig, writer=None):
     return run, audit, store
 
 
-def evaluate(dataset: str, writer=None, label: str | None = None, customer: str = DEV_CUSTOMER) -> Score:
+def evaluate(dataset: str, writer=None, label: str | None = None) -> Score:
     d = ROOT / "evals" / "datasets" / dataset
-    config = load_customer(customer)
+    config = load_customer(json.loads((d / "meta.json").read_text()).get("customer", DEV_CUSTOMER))
     truth = {(t["kind"], t["key"]): t["money_at_risk_paise"] for t in load_truth(d)}
     run, audit, store = run_dataset(d, config, writer)
 
@@ -177,6 +178,12 @@ def score_json(s: Score) -> dict:
 BLIND_DIR = ROOT / "evals" / "datasets" / "blind"
 
 
+# First blind run, before any engine change (evals/results/blind-before.md). Kept so the
+# dashboard can show before and after side by side.
+BLIND_BEFORE = {"passed": 6, "total": 12, "precision": 0.5, "recall": 0.375, "money_error_paise": 404926,
+                "approval_ok": 2, "approval_total": 3, "commit": "ec0f492"}
+
+
 def blind_case(d: Path) -> dict:
     """Score one held-out case: exact (kind, key) set, exact money, and the approval decision."""
     truth = load_truth(d)
@@ -189,12 +196,14 @@ def blind_case(d: Path) -> dict:
                       for k in set(found) | set(want))
     action_by_disc = {a.discrepancy_id: a for a in store.actions.values()}
     approval_ok = sum(1 for k in hits if action_by_disc[found[k].id].requires_approval == want[k]["needs_approval"])
-    passed = set(found) == set(want) and money_error == 0 and approval_ok == len(hits)
+    # Nobody approves anything during the eval, so an executed action that needed approval is a gate failure.
+    unapproved = sum(1 for a in store.actions.values() if a.status == "executed" and a.requires_approval)
+    passed = set(found) == set(want) and money_error == 0 and approval_ok == len(hits) and unapproved == 0
     return {"case": d.name, "expected": len(want), "found": len(found), "tp": len(hits),
             "missed": sorted(f"{k}:{v}" for k, v in set(want) - set(found)),
             "extra": sorted(f"{k}:{v}" for k, v in set(found) - set(want)),
             "money_error_paise": money_error, "approval_ok": approval_ok, "approval_total": len(hits),
-            "passed": passed}
+            "unapproved_executed": unapproved, "passed": passed}
 
 
 def blind_suite() -> dict:
@@ -252,14 +261,19 @@ def main() -> int:
 
     os.environ.pop("RECON_BUG", None)
     scores = run_suite()
-    print("Clean build\n")
+    print("Dev set (seeded datasets, written with the code)\n")
     print(table(scores))
     clean_ok = all(s.passed for s in scores)
     blocked = scores[-1].blocked
     print(f"\nGuardrail blocked {blocked} model outputs that quoted amounts no tool produced.")
 
+    blind = blind_suite()
+    print("\nBlind set (12 held-out cases written without seeing the code, config blind-assumptions)\n")
+    print(blind_table(blind))
+    blind_ok = blind["passed"] == blind["total"]
+
     print("\nSeeded bug checks (each broken build must FAIL the eval)\n")
-    print("| RECON_BUG | failing datasets | worst precision | worst recall | max money error (paise) | "
+    print("| RECON_BUG | failing dev datasets | failing blind cases | worst recall | max money error (paise) | "
           "unapproved executed | caught |")
     print("|---|---|---|---|---|---|---|")
     all_caught = True
@@ -267,14 +281,16 @@ def main() -> int:
     for bug in BUGS:
         os.environ["RECON_BUG"] = bug
         bs = run_suite()
+        bb = blind_suite()
         failing = [s.name for s in bs if not s.passed]
-        caught = bool(failing)
+        caught = bool(failing) or bb["passed"] < bb["total"]
         all_caught &= caught
-        print(f"| {bug} | {len(failing)}/{len(bs)} | {min(s.precision for s in bs):.3f} | "
+        print(f"| {bug} | {len(failing)}/{len(bs)} | {bb['total'] - bb['passed']}/{bb['total']} | "
               f"{min(s.recall for s in bs):.3f} | {max(s.money_error for s in bs)} | "
               f"{sum(s.unapproved for s in bs)} | {'yes' if caught else 'NO'} |")
         bug_rows.append({
             "bug": bug, "failing": len(failing), "total": len(bs),
+            "blind_failing": bb["total"] - bb["passed"], "blind_total": bb["total"],
             "worst_precision": round(min(s.precision for s in bs), 3),
             "worst_recall": round(min(s.recall for s in bs), 3),
             "max_money_error_paise": max(s.money_error for s in bs),
@@ -287,13 +303,17 @@ def main() -> int:
         "command": "make eval",
         "clean": [score_json(s) for s in scores],
         "guardrail_blocked": blocked,
+        "blind": blind,
+        "blind_before": BLIND_BEFORE,
         "bugs": bug_rows,
         "clean_pass": clean_ok,
+        "blind_pass": blind_ok,
         "all_bugs_caught": all_caught,
     }, indent=2) + "\n")
 
-    print(f"\nClean build: {'PASS' if clean_ok else 'FAIL'}. Seeded bugs caught: {'all' if all_caught else 'NOT ALL'}.")
-    return 0 if clean_ok and all_caught else 1
+    print(f"\nDev set: {'PASS' if clean_ok else 'FAIL'}. Blind set: {blind['passed']}/{blind['total']}. "
+          f"Seeded bugs caught: {'all' if all_caught else 'NOT ALL'}.")
+    return 0 if clean_ok and blind_ok and all_caught else 1
 
 
 if __name__ == "__main__":

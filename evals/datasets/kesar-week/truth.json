@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "commission_mismatch",
+    "key": "KM-2003",
+    "money_at_risk_paise": 3538,
+    "story": "Decor billed at 18% instead of the contracted 16%"
+  },
+  {
+    "kind": "settlement_delayed",
+    "key": "KM-2002",
+    "money_at_risk_paise": 201968,
+    "story": "Delivered 9 days ago, Kesar's SLA is 7 days"
+  }
+]

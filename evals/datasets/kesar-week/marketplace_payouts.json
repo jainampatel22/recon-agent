@@ -1,0 +1,16 @@
+{
+  "payouts": [
+    {
+      "payout_id": "PO-K-1208",
+      "amount": "1,460.29",
+      "utr": "HDFC26120911110001",
+      "credited_on": "09/12/2026"
+    },
+    {
+      "payout_id": "PO-K-1209",
+      "amount": "1,119.48",
+      "utr": "HDFC26121011110002",
+      "credited_on": "10/12/2026"
+    }
+  ]
+}

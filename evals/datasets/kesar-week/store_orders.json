@@ -1,0 +1,106 @@
+{
+  "orders": [
+    {
+      "id": "K-1001",
+      "source_name": "web",
+      "created_at": "2026-12-02T11:00:00+05:30",
+      "delivered_at": "2026-12-05T15:00:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "KH-KIT-02",
+          "product_type": "kitchen"
+        }
+      ],
+      "total_price": "2499.00",
+      "gateway": "razorpay",
+      "refunds": []
+    },
+    {
+      "id": "K-1002",
+      "source_name": "web",
+      "created_at": "2026-12-03T11:00:00+05:30",
+      "delivered_at": "2026-12-06T15:00:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "KH-DEC-05",
+          "product_type": "decor"
+        }
+      ],
+      "total_price": "1299.00",
+      "gateway": "razorpay",
+      "refunds": [
+        {
+          "id": "RF-K-1002-1",
+          "amount": "300.00",
+          "processed_at": "2026-12-08T10:00:00+05:30"
+        }
+      ]
+    },
+    {
+      "id": "K-1003",
+      "source_name": "web",
+      "created_at": "2026-12-04T11:00:00+05:30",
+      "delivered_at": "2026-12-07T15:00:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "KH-TEX-01",
+          "product_type": "textiles"
+        }
+      ],
+      "total_price": "899.00",
+      "gateway": "cash_on_delivery",
+      "refunds": []
+    },
+    {
+      "id": "KM-2001",
+      "source_name": "marketplace",
+      "created_at": "2026-11-28T11:00:00+05:30",
+      "delivered_at": "2026-12-01T15:00:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "KH-TEX-01",
+          "product_type": "textiles"
+        }
+      ],
+      "total_price": "1799.00",
+      "gateway": "razorpay",
+      "refunds": []
+    },
+    {
+      "id": "KM-2002",
+      "source_name": "marketplace",
+      "created_at": "2026-12-02T11:00:00+05:30",
+      "delivered_at": "2026-12-05T15:00:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "KH-KIT-02",
+          "product_type": "kitchen"
+        }
+      ],
+      "total_price": "2499.00",
+      "gateway": "razorpay",
+      "refunds": []
+    },
+    {
+      "id": "KM-2003",
+      "source_name": "marketplace",
+      "created_at": "2026-11-29T11:00:00+05:30",
+      "delivered_at": "2026-12-02T15:00:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "KH-DEC-07",
+          "product_type": "decor"
+        }
+      ],
+      "total_price": "1499.00",
+      "gateway": "razorpay",
+      "refunds": []
+    }
+  ]
+}
