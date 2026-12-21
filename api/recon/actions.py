@@ -14,9 +14,9 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from recon.audit import AuditLog
+from recon.config import ActionType, CustomerConfig
 from recon.guardrails import GuardrailError, requires_approval
 
-ActionType = Literal["raise_dispute", "mark_refund", "flag_for_finance"]
 Status = Literal["drafted", "pending_approval", "approved", "rejected", "executed"]
 
 
@@ -53,8 +53,9 @@ def _now() -> str:
 
 
 class ActionStore:
-    def __init__(self, audit: AuditLog) -> None:
+    def __init__(self, audit: AuditLog, config: CustomerConfig) -> None:
         self.audit = audit
+        self.config = config
         self.actions: dict[str, Action] = {}
         self.outbox: list[dict] = []
         self._lock = threading.Lock()
@@ -78,7 +79,7 @@ class ActionStore:
                 return a
             if a.status == "rejected":
                 raise GuardrailError(f"{a.id} was rejected and cannot run")
-            needs, _ = requires_approval(a.type, a.amount_paise)
+            needs, _ = requires_approval(a.type, a.amount_paise, self.config)
             if (needs or a.requires_approval) and a.status != "approved" \
                     and os.environ.get("RECON_BUG") != "skip-approval":
                 self.audit.append(actor="guardrail", event="guardrail", run_id=a.run_id,

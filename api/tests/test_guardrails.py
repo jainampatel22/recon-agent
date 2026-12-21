@@ -4,6 +4,7 @@ import pytest
 
 from recon.actions import Action, ActionStore
 from recon.audit import AuditLog
+from recon.config import load_customer
 from recon.guardrails import GuardrailError, amounts_in_text, check_text_amounts, requires_approval
 from recon.models import Discrepancy, EvidenceRow, Kind
 
@@ -24,10 +25,16 @@ def test_model_text_with_invented_amount_is_caught():
     assert check_text_amounts("Overcharge of ₹16.00", d) == [1600]
 
 
+CONFIG = load_customer("neelgiri-threads")  # threshold Rs 2,000, disputes always need a human
+
+
 def test_policy():
-    assert requires_approval("raise_dispute", 100, 200000)[0] is True
-    assert requires_approval("flag_for_finance", 200000, 200000)[0] is False
-    assert requires_approval("mark_refund", 200001, 200000)[0] is True
+    assert requires_approval("raise_dispute", 100, CONFIG)[0] is True
+    assert requires_approval("flag_for_finance", 200000, CONFIG)[0] is False
+    assert requires_approval("mark_refund", 200001, CONFIG)[0] is True
+    kesar = load_customer("kesar-home")  # threshold Rs 10,000, refunds always need a human
+    assert requires_approval("mark_refund", 100, kesar)[0] is True
+    assert requires_approval("flag_for_finance", 900000, kesar)[0] is False
 
 
 def _action(store, **kw):
@@ -38,7 +45,7 @@ def _action(store, **kw):
 
 
 def test_dispute_cannot_execute_without_human():
-    store = ActionStore(AuditLog())
+    store = ActionStore(AuditLog(), CONFIG)
     _action(store)
     with pytest.raises(GuardrailError):
         store.execute("act-1", actor="agent")
@@ -49,7 +56,7 @@ def test_dispute_cannot_execute_without_human():
 
 def test_edit_is_recorded_and_rejected_cannot_run():
     audit = AuditLog()
-    store = ActionStore(audit)
+    store = ActionStore(audit, CONFIG)
     _action(store)
     store.edit("act-1", reviewer="asha", amount_paise=1000, message="new")
     a = store.actions["act-1"]
@@ -71,6 +78,6 @@ def test_audit_chain_detects_tampering():
 
 def test_skip_approval_bug_really_breaks_the_gate(monkeypatch):
     monkeypatch.setenv("RECON_BUG", "skip-approval")
-    store = ActionStore(AuditLog())
+    store = ActionStore(AuditLog(), CONFIG)
     _action(store)
     assert store.actions["act-1"].status == "executed"

@@ -1,0 +1,36 @@
+# Neelgiri Threads (fictional D2C apparel brand). Terms from its gateway and marketplace contracts.
+# Rates are basis points: 100 bps = 1%. Money is paise: 100 paise = Rs 1.
+name: Neelgiri Threads
+
+# Payment gateway
+gateway_fee_bps: 200          # 2% of captured amount
+gst_on_fees_bps: 1800         # 18% GST on gateway fee, marketplace commission and shipping
+payment_order_note_key: store_order
+
+# Marketplace
+commission_bps:
+  apparel: 1500
+  home: 1200
+  accessories: 1800
+shipping_fee_paise: 6500      # Rs 65 per shipped order
+product_gst_bps: 500          # products carry 5% GST
+settlement_sla_days: 10       # marketplace pays within 10 days of delivery
+payout_grace_days: 2          # bank credit expected within 2 days of settlement
+
+# Tax withheld by the marketplace
+tcs_bps: 50                   # GST TCS u/s 52, 0.5%
+tds_bps: 10                   # TDS u/s 194-O, 0.1%
+
+# Approval policy
+approval_threshold_paise: 200000   # anything above Rs 2,000 needs a human
+always_approve: [raise_dispute]    # every dispute needs a human
+writeoff_tolerance_paise: 0        # no automatic write-offs
+
+sku_categories:
+  NT-KUR: apparel
+  NT-SAR: apparel
+  NT-DUP: apparel
+  NT-BED: home
+  NT-CUS: home
+  NT-TOT: accessories
+  NT-SCF: accessories

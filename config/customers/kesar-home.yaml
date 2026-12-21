@@ -1,0 +1,28 @@
+# Kesar Home Supplies (fictional kitchen and home brand). A second customer with different terms.
+# Nothing in the code is specific to it: this file is the whole onboarding.
+name: Kesar Home Supplies
+
+gateway_fee_bps: 185          # negotiated 1.85%
+gst_on_fees_bps: 1800
+payment_order_note_key: store_order
+
+commission_bps:
+  kitchen: 1400
+  decor: 1600
+  textiles: 1300
+shipping_fee_paise: 4500      # Rs 45
+product_gst_bps: 1200         # kitchen and decor goods at 12% GST
+settlement_sla_days: 7
+payout_grace_days: 1
+
+tcs_bps: 50
+tds_bps: 10
+
+approval_threshold_paise: 1000000        # Rs 10,000
+always_approve: [raise_dispute, mark_refund]   # their finance lead signs off every customer refund
+writeoff_tolerance_paise: 100            # differences up to Rs 1 are written off, not disputed
+
+sku_categories:
+  KH-KIT: kitchen
+  KH-DEC: decor
+  KH-TEX: textiles

@@ -14,21 +14,19 @@ import os
 from collections import defaultdict
 from datetime import date
 
-from recon.contract import CONTRACT, Contract
+from recon.config import CustomerConfig
 from recon.models import (
     KIND_LABELS, Discrepancy, EvidenceRow, Kind, MatchResult, Order, PaymentsBundle, SettlementLine,
     SettlementsBundle,
 )
 from recon.money import bps_of, taxable_value
 
-PAYOUT_GRACE_DAYS = 2
-
 
 def active_bug() -> str | None:
     return os.environ.get("RECON_BUG") or None
 
 
-def expected_line(line_type: str, sale_paise: int, category: str, c: Contract) -> dict[str, int]:
+def expected_line(line_type: str, sale_paise: int, category: str, c: CustomerConfig) -> dict[str, int]:
     rate = c.commission_bps[category]
     commission = bps_of(sale_paise, rate)
     shipping = c.shipping_fee_paise if line_type == "sale" else 0
@@ -79,10 +77,10 @@ class _Collector:
 
 
 def reconcile(orders: list[Order], payments: PaymentsBundle, settlements: SettlementsBundle, as_of: date,
-              contract: Contract = CONTRACT, bug: str | None = None) -> MatchResult:
+              config: CustomerConfig, bug: str | None = None) -> MatchResult:
     bug = bug if bug is not None else active_bug()
     found = _Collector()
-    c = contract
+    c = config
 
     # ---------------- Gateway vs store ----------------
     by_payment: dict[str, list] = defaultdict(list)
@@ -206,7 +204,7 @@ def reconcile(orders: list[Order], payments: PaymentsBundle, settlements: Settle
             "lines": len(lines), "settlement_date": settled_on.isoformat(), "reported_net_paise": reported})
         payout = payout_by_id.get(pid)
         if payout is None:
-            if (as_of - settled_on).days >= PAYOUT_GRACE_DAYS:
+            if (as_of - settled_on).days >= c.payout_grace_days:
                 found.add(Kind.MISSING_PAYOUT, pid, None, reported, 0, reported,
                           [summary, EvidenceRow(source="marketplace", ref="payout register",
                                                 fields={"payout_id": pid, "utr": None, "credited_paise": 0})])

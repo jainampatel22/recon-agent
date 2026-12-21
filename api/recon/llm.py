@@ -75,7 +75,7 @@ _TEMPLATES: dict[Kind, str] = {
 _DRAFTS: dict[str, str] = {
     "raise_dispute": "Hello {cp} team,\n\nWe are raising a dispute for {key}. {explanation}\n\n"
                      "Please review and credit {risk} or share the basis for the deduction.\n\n"
-                     "Regards,\nFinance Ops, Neelgiri Threads",
+                     "Regards,\nFinance Ops, {signature}",
     "mark_refund": "Ledger note for {key}: {explanation} Mark {risk} against this order and notify support.",
     "flag_for_finance": "For finance review on {key}: {explanation}",
 }
@@ -84,11 +84,15 @@ _DRAFTS: dict[str, str] = {
 class TemplateWriter:
     name = "demo"
 
+    def __init__(self, signature: str = "Neelgiri Threads") -> None:
+        self.signature = signature
+
     def explain(self, d: Discrepancy) -> str:
         return _TEMPLATES[d.kind].format(**_f(d))
 
     def draft(self, d: Discrepancy, action_type: str, counterparty: str) -> str:
-        return _DRAFTS[action_type].format(cp=counterparty, explanation=self.explain(d), **_f(d))
+        return _DRAFTS[action_type].format(cp=counterparty, explanation=self.explain(d), signature=self.signature,
+                                          **_f(d))
 
 
 SYSTEM_PROMPT = """You help an e-commerce finance team understand reconciliation mismatches.
@@ -127,7 +131,7 @@ class OpenAIWriter:
             f"Quote the amount at risk exactly as given.\n{self._facts(d)}")
 
 
-def make_writer() -> Writer:
+def make_writer(signature: str = "Neelgiri Threads") -> Writer:
     if llm_mode() == "openai":
         return OpenAIWriter(os.environ["OPENAI_API_KEY"])
-    return TemplateWriter()
+    return TemplateWriter(signature)

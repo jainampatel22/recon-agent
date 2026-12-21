@@ -19,7 +19,8 @@ from recon.actions import ActionStore
 from recon.agent import RunState, run_agent
 from recon.audit import AuditLog
 from recon.connectors.mock_services import create_mock_app
-from recon.guardrails import GuardrailError, approval_threshold_paise
+from recon.config import load_customer
+from recon.guardrails import GuardrailError
 from recon.llm import llm_mode
 from recon.models import KIND_LABELS
 
@@ -29,6 +30,8 @@ DATASET_DIR = ROOT / "evals" / "datasets" / DATASET
 PORT = int(os.environ.get("API_PORT", "8201"))
 MOCK_BASE_URL = os.environ.get("MOCK_BASE_URL", f"http://127.0.0.1:{PORT}/mock")
 AUDIT_PATH = Path(os.environ.get("AUDIT_PATH", str(ROOT / "var" / "audit.jsonl")))
+
+CONFIG = load_customer()  # fails fast at startup if the customer file is missing or invalid
 
 app = FastAPI(title="recon-agent API")
 app.add_middleware(
@@ -44,7 +47,7 @@ class State:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.audit = AuditLog(AUDIT_PATH)
-        self.actions = ActionStore(self.audit)
+        self.actions = ActionStore(self.audit, CONFIG)
         self.run: RunState | None = None
 
 
@@ -65,7 +68,7 @@ def _start_run(force: bool = True) -> RunState:
         else:
             client = httpx.Client(base_url=MOCK_BASE_URL, timeout=20)
         with client as http:
-            STATE.run = run_agent(http, _as_of(), STATE.audit, STATE.actions)
+            STATE.run = run_agent(http, _as_of(), CONFIG, STATE.audit, STATE.actions)
         return STATE.run
 
 
@@ -113,12 +116,17 @@ class EditBody(BaseModel):
 @app.get("/api/health")
 def health():
     return {"status": "ok", "llm_mode": llm_mode(), "dataset": DATASET,
-            "approval_threshold_paise": approval_threshold_paise(), "recon_bug": os.environ.get("RECON_BUG")}
+            "customer": CONFIG.slug, "approval_threshold_paise": CONFIG.approval_threshold_paise, "recon_bug": os.environ.get("RECON_BUG")}
 
 
 @app.post("/api/runs")
 def new_run():
     return _run_payload(_start_run())
+
+
+@app.get("/api/config")
+def config():
+    return CONFIG.model_dump()
 
 
 @app.get("/api/runs/latest")

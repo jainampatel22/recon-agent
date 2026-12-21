@@ -14,8 +14,9 @@ from typing import Any, Callable
 
 from pydantic import BaseModel
 
-from recon.actions import Action, ActionStore, ActionType
+from recon.actions import Action, ActionStore
 from recon.audit import AuditLog
+from recon.config import ActionType, CustomerConfig
 from recon.connectors.clients import GatewayConnector, MarketplaceConnector, StoreConnector
 from recon.engine import reconcile
 from recon.guardrails import check_text_amounts, requires_approval
@@ -27,6 +28,7 @@ from recon.models import Discrepancy, Kind, MatchResult, Order, PaymentsBundle, 
 class RunContext:
     run_id: str
     as_of: date
+    config: CustomerConfig
     store: StoreConnector
     gateway: GatewayConnector
     marketplace: MarketplaceConnector
@@ -112,7 +114,7 @@ def _fetch_payments(ctx: RunContext, _: NoArgs) -> PaymentsBundle:
 def _match(ctx: RunContext, _: NoArgs) -> MatchResult:
     if ctx.orders is None or ctx.payments is None or ctx.settlements is None:
         raise ValueError("fetch all three sources before matching")
-    ctx.result = reconcile(ctx.orders, ctx.payments, ctx.settlements, ctx.as_of)
+    ctx.result = reconcile(ctx.orders, ctx.payments, ctx.settlements, ctx.as_of, ctx.config)
     return ctx.result
 
 
@@ -122,13 +124,13 @@ def _guarded(ctx: RunContext, d: Discrepancy, produce: Callable[[Writer], str], 
     except Exception as exc:  # network or API failure: fall back, never block the run
         ctx.audit.append(actor="guardrail", event="guardrail", run_id=ctx.run_id,
                          detail=f"{what}: model call failed ({type(exc).__name__}), used template")
-        return produce(TemplateWriter()), "fallback", []
+        return produce(TemplateWriter(ctx.config.name)), "fallback", []
     bad = check_text_amounts(text, d)
     if bad:
         ctx.audit.append(actor="guardrail", event="guardrail", run_id=ctx.run_id,
                          output={"discrepancy_id": d.id, "blocked_amounts_paise": bad},
                          detail=f"{what}: model quoted amounts not produced by any tool, used template")
-        return produce(TemplateWriter()), "fallback", bad
+        return produce(TemplateWriter(ctx.config.name)), "fallback", bad
     return text, ctx.writer.name, []
 
 
@@ -143,9 +145,14 @@ def _explain(ctx: RunContext, args: DiscrepancyArgs) -> Explanation:
 def _draft(ctx: RunContext, args: DiscrepancyArgs) -> Action:
     d = ctx.discrepancy(args.discrepancy_id)
     action_type, counterparty = ACTION_FOR_KIND[d.kind]
-    message, source, _ = _guarded(ctx, d, lambda w: w.draft(d, action_type, counterparty), "draft")
     amount = d.money_at_risk_paise
-    needs, reason = requires_approval(action_type, amount)
+    writeoff = 0 < amount <= ctx.config.writeoff_tolerance_paise
+    if writeoff:
+        action_type, counterparty = "flag_for_finance", "Finance team"
+    message, source, _ = _guarded(ctx, d, lambda w: w.draft(d, action_type, counterparty), "draft")
+    needs, reason = requires_approval(action_type, amount, ctx.config)
+    if writeoff:
+        reason = f"within write-off tolerance of {ctx.config.writeoff_tolerance_paise} paise: ledger note, no dispute"
     return Action(
         id=f"act-{uuid.uuid4().hex[:8]}", run_id=ctx.run_id, discrepancy_id=d.id, type=action_type,
         counterparty=counterparty, amount_paise=amount, amount_source="engine:money_at_risk",

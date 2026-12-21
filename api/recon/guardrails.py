@@ -1,10 +1,10 @@
 """Guardrails that sit between the language model and anything involving money."""
 from __future__ import annotations
 
-import os
 import re
 from typing import Iterable
 
+from recon.config import CustomerConfig
 from recon.models import Discrepancy
 from recon.money import rupees_to_paise
 
@@ -14,10 +14,6 @@ _GROUPED = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?)(?![\w])")
 
 class GuardrailError(Exception):
     pass
-
-
-def approval_threshold_paise() -> int:
-    return int(os.environ.get("APPROVAL_THRESHOLD_INR", "2000")) * 100
 
 
 def amounts_in_text(text: str) -> set[int]:
@@ -44,10 +40,9 @@ def check_text_amounts(text: str, d: Discrepancy, extra: Iterable[int] = ()) -> 
     return sorted(a for a in amounts_in_text(text) if a not in allowed)
 
 
-def requires_approval(action_type: str, amount_paise: int, threshold_paise: int | None = None) -> tuple[bool, str]:
-    threshold = approval_threshold_paise() if threshold_paise is None else threshold_paise
-    if action_type == "raise_dispute":
-        return True, "every dispute needs a human"
-    if amount_paise > threshold:
-        return True, f"amount above approval threshold of {threshold // 100} rupees"
-    return False, "under threshold and not a dispute"
+def requires_approval(action_type: str, amount_paise: int, config: CustomerConfig) -> tuple[bool, str]:
+    if action_type in config.always_approve:
+        return True, f"customer policy: every {action_type.replace('_', ' ')} needs a human"
+    if amount_paise > config.approval_threshold_paise:
+        return True, f"amount above approval threshold of {config.approval_threshold_paise // 100} rupees"
+    return False, "under threshold and not on the always-approve list"

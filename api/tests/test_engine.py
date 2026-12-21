@@ -8,12 +8,13 @@ from conftest import DATASETS
 from recon.connectors.clients import GatewayConnector, MarketplaceConnector, StoreConnector
 from recon.connectors.mock_services import create_mock_app
 from recon.engine import expected_line, reconcile
-from recon.contract import CONTRACT
+from recon.config import load_customer
 from recon.models import (
     GatewayRefund, Kind, Order, Payment, PaymentsBundle, SettlementsBundle, StoreRefund,
 )
 
 AS_OF = date(2026, 12, 14)
+CONFIG = load_customer("neelgiri-threads")
 
 
 def order(oid="NT-1", amount=129900, refunds=(), **kw):
@@ -34,7 +35,7 @@ def pay(oid="NT-1", amount=129900, pid="pay_1", event="evt_1", fee_bps=200):
 
 def run(orders, payments, refunds=(), bug=None):
     return reconcile(orders, PaymentsBundle(payments=payments, refunds=list(refunds)),
-                     SettlementsBundle(lines=[], payouts=[]), AS_OF, bug=bug)
+                     SettlementsBundle(lines=[], payouts=[]), AS_OF, CONFIG, bug=bug)
 
 
 def kinds(result):
@@ -81,8 +82,8 @@ def test_cancelled_prepaid_without_payment_is_not_missing():
 
 
 def test_marketplace_return_line_math_mirrors_sale():
-    sale = expected_line("sale", 129900, "apparel", CONTRACT)
-    ret = expected_line("return", -129900, "apparel", CONTRACT)
+    sale = expected_line("sale", 129900, "apparel", CONFIG)
+    ret = expected_line("return", -129900, "apparel", CONFIG)
     assert ret["commission_paise"] == -sale["commission_paise"]
     assert ret["tcs_paise"] == -sale["tcs_paise"]
     assert ret["shipping_paise"] == 0
@@ -100,12 +101,12 @@ def _load(name):
 @pytest.mark.parametrize("name", ["demo-week", "dense", "clean"])
 def test_seeded_datasets_match_truth_exactly(name):
     (o, p, s), as_of, truth = _load(name)
-    r = reconcile(o, p, s, as_of)
+    r = reconcile(o, p, s, as_of, CONFIG)
     assert {(d.kind.value, d.key): d.money_at_risk_paise for d in r.discrepancies} == truth
 
 
 @pytest.mark.parametrize("bug", ["ignore-tcs", "double-count-refund"])
 def test_seeded_bugs_change_the_answer(bug):
     (o, p, s), as_of, truth = _load("demo-week")
-    r = reconcile(o, p, s, as_of, bug=bug)
+    r = reconcile(o, p, s, as_of, CONFIG, bug=bug)
     assert {(d.kind.value, d.key): d.money_at_risk_paise for d in r.discrepancies} != truth

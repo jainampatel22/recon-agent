@@ -1,0 +1,23 @@
+# Terms the blind eval writer assumed (evals/datasets/blind/README.md, assumptions 1-8).
+# Same contract rates as Neelgiri Threads. Only the approval policy and write-off rule differ.
+name: Neelgiri Threads (blind set assumptions)
+
+gateway_fee_bps: 200
+gst_on_fees_bps: 1800
+payment_order_note_key: store_order
+
+commission_bps:
+  apparel: 1500
+  home: 1200
+  accessories: 1800
+shipping_fee_paise: 6500
+product_gst_bps: 500
+settlement_sla_days: 10       # assumption 6
+payout_grace_days: 2
+
+tcs_bps: 50
+tds_bps: 10
+
+approval_threshold_paise: 500000                 # assumption 7: Rs 5,000
+always_approve: [raise_dispute, mark_refund]     # assumption 7: money owed to a partner or customer always needs a human
+writeoff_tolerance_paise: 1                      # assumption 7: a 1 paisa rounding is a ledger item, not a dispute

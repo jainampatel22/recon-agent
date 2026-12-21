@@ -13,6 +13,7 @@ import httpx
 
 from recon.actions import Action, ActionStore
 from recon.audit import AuditLog
+from recon.config import CustomerConfig
 from recon.connectors.clients import GatewayConnector, MarketplaceConnector, StoreConnector
 from recon.llm import Writer, make_writer
 from recon.models import MatchResult
@@ -29,14 +30,14 @@ class RunState:
     writer: str
 
 
-def run_agent(http: httpx.Client, as_of: date, audit: AuditLog, actions: ActionStore,
+def run_agent(http: httpx.Client, as_of: date, config: CustomerConfig, audit: AuditLog, actions: ActionStore,
               writer: Writer | None = None) -> RunState:
-    writer = writer or make_writer()
+    writer = writer or make_writer(config.name)
     run_id = f"run-{uuid.uuid4().hex[:8]}"
-    ctx = RunContext(run_id=run_id, as_of=as_of, store=StoreConnector(http), gateway=GatewayConnector(http),
+    ctx = RunContext(run_id=run_id, as_of=as_of, config=config, store=StoreConnector(http), gateway=GatewayConnector(http),
                      marketplace=MarketplaceConnector(http), writer=writer, audit=audit, actions=actions)
     audit.append(actor="agent", event="run_started", run_id=run_id,
-                 input={"as_of": as_of.isoformat(), "writer": writer.name})
+                 input={"as_of": as_of.isoformat(), "customer": config.slug, "writer": writer.name})
 
     call_tool(ctx, "fetch_orders")
     call_tool(ctx, "fetch_settlements")
