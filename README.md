@@ -2,7 +2,19 @@
 
 An operations agent that reconciles store orders, marketplace settlements and payment gateway transactions for an Indian D2C brand, and that a finance team can trust with money.
 
-**Reference build for a fictional customer.** "Neelgiri Threads" is made up. All data is seeded by a script in this repo. No real company, user count or revenue is implied.
+**Reference build for a fictional customer.** "Neelgiri Threads" and the second customer "Kesar Home Supplies" are made up. All data is seeded by a script or hand-written in this repo. No real company, user count or revenue is implied.
+
+To learn the code, start with [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). Questions I expect about it are in [docs/INTERVIEW.md](docs/INTERVIEW.md).
+
+## What changed in v2
+
+- **Blind eval.** 12 held-out cases written by someone who never saw the code, scored next to the dev set. First run 6/12, now 12/12, with no expected value changed.
+- **Engine gaps the blind set found, fixed in general:** duplicate store order, payment captured for a cancelled order, one payout carrying two settlements, refunds split into parts, replayed refund webhooks, and a category with no contracted rate.
+- **Customer config.** Every contract term and the approval policy live in `config/customers/<name>.yaml`, validated at startup. A second customer with different terms runs with no code change. The dashboard has a read-only Settings page.
+- **SQLite persistence.** Runs, mismatches, actions, approvals, the outbox and the audit log survive a restart. Re-running a period is idempotent: no duplicate actions, decisions kept.
+- **Source failure handling.** Timeouts, 5xx and partial pages are retried, then the run is marked incomplete with the failed source named, and nothing that depends on that source counts as money at risk. A demo switch simulates an outage.
+- **Real export files.** `POST /api/imports` and `make ingest DIR=...` read Razorpay, Shopify and marketplace CSVs, check headers and list bad rows instead of crashing.
+- **Simpler code.** The hardcoded contract module, an unused tool-schema helper and an unused money formatter are gone.
 
 ![Landing page](docs/landing-hero.png)
 
@@ -30,11 +42,13 @@ What goes wrong in a normal week: partial refunds keyed wrong, gateway fees abov
 
 - **Mock partner portals** (FastAPI) that serve seeded data in each portal's own format, with pagination.
 - **Connectors** that page through each portal and turn its format into typed records. This is the only place rupee strings become paise.
-- **A deterministic matching engine** that checks 13 kinds of discrepancy and returns expected amount, actual amount, money at risk and the evidence rows from every source.
+- **A deterministic matching engine** that checks 17 kinds of discrepancy and returns expected amount, actual amount, money at risk and the evidence rows from every source.
 - **An agent with typed tools**: `fetch_orders`, `fetch_settlements`, `fetch_payments`, `match`, `explain_mismatch`, `draft_action`. Each tool has a pydantic input and output model and every call is logged.
 - **Guardrails**: `draft_action` takes only a discrepancy id, so there is no way to pass it an amount. Any amount quoted in model text is checked against the numbers the tools produced, and text with an unknown amount is replaced by a template. One `execute` function is the only way into the outbox, and it refuses unapproved risky actions.
 - **A Next.js app** with two parts. A landing page at `/` explains the build and shows the latest eval numbers. The dashboard at `/app` has the summary, each mismatch with evidence from each source and a plain-language explanation, an approval queue (approve, reject, edit), the audit log with a hash chain check, and the eval results.
-- **An eval harness** with three seeded datasets, ground truth, and three seeded bugs that the eval must catch.
+- **Customer config** in `config/customers/*.yaml` (pydantic-validated at startup) and **SQLite storage** (`api/recon/db.py`, one migration file).
+- **An import path** for real export files, with header checks and a bad-row report.
+- **An eval harness** with four dev datasets, a 12-case blind set, and three seeded bugs that the eval must catch.
 
 | Mismatch detail, after approval | Approval queue |
 |---|---|
@@ -43,6 +57,14 @@ What goes wrong in a normal week: partial refunds keyed wrong, gateway fees abov
 | Audit log, filtered to approvals | Evals on the landing page |
 |---|---|
 | ![Audit log](docs/audit-log.png) | ![Evals section](docs/landing-evals.png) |
+
+| Incomplete run (gateway outage) | Import with bad rows |
+|---|---|
+| ![Incomplete run](docs/incomplete-run.png) | ![Import report](docs/import-report.png) |
+
+| Settings: active customer config | Evals: dev and blind sets |
+|---|---|
+| ![Settings](docs/settings.png) | ![Evals](docs/dashboard-evals.png) |
 
 | Landing on a phone | Dashboard on a phone |
 |---|---|
@@ -58,7 +80,9 @@ What goes wrong in a normal week: partial refunds keyed wrong, gateway fees abov
 | `/app/mismatches/[id]` | Expected, actual and at risk from the engine, the explanation, evidence rows from each source, and the drafted action with approve, reject and edit |
 | `/app/approvals` | Actions waiting for a person, and the ones already decided or auto-run |
 | `/app/audit` | Every audit entry, newest first, with event and actor filters and the hash chain check |
-| `/app/evals` | The latest `make eval` results and seeded bug checks |
+| `/app/imports` | Upload export CSVs, see what was accepted and every rejected row, past imports |
+| `/app/settings` | The active customer config, read-only, and the outage switch |
+| `/app/evals` | The latest `make eval` results: dev set, blind set with before and after, seeded bug checks |
 
 The eval numbers on `/` and `/app/evals` are not typed by hand. `make eval` writes them to `web/lib/eval-latest.json`, and the pages read that file at build time.
 
@@ -78,12 +102,16 @@ flowchart LR
     W[Writer<br/>OpenAI or rule-based]
     GR[Amount guardrail]
     A[Approval gate<br/>+ outbox]
-    L[(Audit log<br/>hash chained)]
+    L[(SQLite<br/>runs, actions, approvals,<br/>hash-chained audit)]
+    CF[Customer config<br/>YAML]
   end
+  F[Export CSVs<br/>Razorpay, Shopify,<br/>marketplace]
   UI[Next.js dashboard]
   Human((Finance reviewer))
 
   S & G & M --> C --> T
+  F -- POST /api/imports --> T
+  CF --> E & A
   T --> E
   T --> W --> GR
   E -- amounts --> A
@@ -94,7 +122,7 @@ flowchart LR
   Human -- approve / reject / edit --> UI
 ```
 
-The plan is fixed: fetch the three sources, match, then explain and draft an action for each discrepancy. The engine owns the numbers, the writer owns the words, and the approval gate owns the risk.
+The plan is fixed: fetch the three sources, match, then explain and draft an action for each discrepancy. The engine owns the numbers, the writer owns the words, the approval gate owns the risk, and the customer config owns the terms. If a source fails after retries, the checks that need it are skipped and the run is saved as incomplete.
 
 ## Discrepancies the engine checks
 
@@ -113,15 +141,24 @@ The plan is fixed: fetch the three sources, match, then explain and draft an act
 | Marketplace settlement past SLA | store, marketplace | expected net settlement |
 | Settled payout never received | marketplace report, payout register | reported net |
 | Payout received is short of settlement | marketplace report, payout register | the shortfall |
+| Same store order exported twice | store | zero (counted once, flagged) |
+| Payment captured for a cancelled order, not refunded | store, gateway | captured amount kept |
+| One payout carries several settlements | marketplace report, payout register | zero (register is wrong, cash arrived) |
+| Category with no contracted commission rate | store, config | zero (reported, not guessed) |
 
-Contract rates live in `api/recon/contract.py`. They are the scenario's terms, not advice on current tax law.
+Rates, SLA and approval policy live in `config/customers/<name>.yaml`. They are the scenario's terms, not advice on current tax law.
 
 ## Key decisions and trade-offs
 
 - **Engine first, model second.** Matching is a solved, deterministic problem. Putting it in plain Python makes it testable to the paisa and lets the model do what it is good at, which is writing.
 - **No amount parameter on `draft_action`.** I could have validated a model-supplied amount. Removing the parameter is simpler and cannot be argued around.
 - **Text guardrail by allow-list.** Any rupee amount in model text must appear in that discrepancy's tool results. If not, the text is replaced by the template and the block is logged. This is strict, and it will sometimes reject a harmless sentence. For money, I prefer that.
-- **Low-risk actions run on their own.** A ledger flag under the threshold does not need a person. Disputes always do. The threshold is one env var.
+- **Low-risk actions run on their own.** A ledger flag under the threshold does not need a person. Disputes always do. The threshold, the action types that always need a person and the write-off tolerance are per-customer config.
+- **Terms in config, checks in code.** Anything a second customer would sign differently (rates, SLA, threshold, tolerance, SKU to category) is YAML. A new kind of mismatch or a new portal format is code. I did not make checks configurable; that would be a rules engine nobody can read.
+- **An incomplete run is better than a wrong one.** When a source fails, its checks are skipped and its orders are counted as unchecked. Without this, a gateway outage would show every prepaid order as unpaid.
+- **A bad import row fails its whole source.** Skipping one refund row silently would create a false "refund not processed" dispute, so a source with any rejected row is not used until it is fixed.
+- **Stable ids make re-runs safe.** A mismatch id is `<kind>:<key>`, and an action is unique per customer, source, period and mismatch. A re-run finds the existing action and never touches a decision.
+- **SQLite, stdlib only.** One file, one migration, no ORM. JSON columns hold the pydantic models; the plain columns are what I query on.
 - **Duplicates carry zero money at risk.** No cash is lost. The risk is a wrong ledger, so I flag it for finance instead of inflating the number on the dashboard.
 - **Hash-chained audit log.** Cheap to build and it makes "who approved this" a fact you can check.
 - **Mock portals are real HTTP services.** Connectors page through them the same way they would at a customer, so swapping in a real portal is a connector change, not an agent change.
@@ -129,35 +166,103 @@ Contract rates live in `api/recon/contract.py`. They are the scenario's terms, n
 
 ## Eval results
 
-Three seeded datasets with known ground truth: `demo-week` (80 orders, 15 discrepancies across all 13 kinds), `dense` (160 orders, 36 discrepancies), and `clean` (70 orders, partial refunds and pending settlements but zero discrepancies, to catch false positives). A fourth row reruns `demo-week` with a writer that invents amounts, to prove the guardrail blocks it.
+Two sets, scored by the same harness (`evals/run_eval.py`).
 
-Pass means precision and recall of 1.0, money error of exactly 0 paise, zero unapproved actions executed, every explanation quoting only tool-produced amounts, and a valid audit chain.
+- **Dev set**, written alongside the code: `demo-week` (80 orders, 15 discrepancies across the original 13 kinds), `dense` (160 orders, 36), `clean` (70 orders, partial refunds and pending settlements but zero discrepancies, to catch false positives), and `kesar-week` (the second customer under its own terms, hand-written, 2). A fifth row reruns `demo-week` with a writer that invents amounts, to prove the guardrail blocks it. Truth for the generated sets is written by the generator (`api/recon/seed.py`) from the deltas it injects, with the rates restated there, so the engine is not graded by its own math.
+- **Blind set**, 12 cases in `evals/datasets/blind/` written by someone who never saw the code, from the README and fixtures only. Copied in unchanged. A case passes when the mismatch set, the money at risk to the paisa, and the needs-approval decision all match.
+
+Pass on the dev set means precision and recall of 1.0, money error of exactly 0 paise, zero unapproved actions executed, every explanation quoting only tool-produced amounts, and a valid audit chain.
 
 ```
 $ make eval
-Clean build
+Dev set (seeded datasets, written with the code)
 
 | dataset | truth | found | precision | recall | money at risk truth (Rs) | found (Rs) | money error (paise) | unapproved executed | text fidelity | audit chain | result |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | demo-week | 15 | 15 | 1.000 | 1.000 | 14,075.28 | 14,075.28 | 0 | 0 | 100% | ok | PASS |
 | dense | 36 | 36 | 1.000 | 1.000 | 25,085.91 | 25,085.91 | 0 | 0 | 100% | ok | PASS |
 | clean | 0 | 0 | 1.000 | 1.000 | 0.00 | 0.00 | 0 | 0 | 100% | ok | PASS |
+| kesar-week | 2 | 2 | 1.000 | 1.000 | 2,055.06 | 2,055.06 | 0 | 0 | 100% | ok | PASS |
 | demo-week + model inventing amounts | 15 | 15 | 1.000 | 1.000 | 14,075.28 | 14,075.28 | 0 | 0 | 100% | ok | PASS |
 
 Guardrail blocked 30 model outputs that quoted amounts no tool produced.
 
+Blind set (12 held-out cases written without seeing the code, config blind-assumptions)
+
+| case | expected | found | missed | extra | money error (paise) | approval match | result |
+|---|---|---|---|---|---|---|---|
+| 01-clean-baseline | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 02-refund-split-second-partial-missing | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 03-paid-then-full-refund-same-day | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 04-commission-on-discounted-price | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 05-two-week-settlement-sla | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 06-rounding-paisa-tcs | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 07-duplicate-store-order-id | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 08-payment-captured-for-cancelled-order | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 09-currency-format-variants | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 10-payout-combines-two-settlements | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 11-own-return-tcs-not-reversed | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 12-own-refund-webhook-replayed | 1 | 1 | - | - | 0 | 1/1 | PASS |
+
+Blind set: 12/12 cases pass. precision 1.000, recall 1.000, money error 0 paise, approval decisions 8/8.
+
 Seeded bug checks (each broken build must FAIL the eval)
 
-| RECON_BUG | failing datasets | worst precision | worst recall | max money error (paise) | unapproved executed | caught |
+| RECON_BUG | failing dev datasets | failing blind cases | worst recall | max money error (paise) | unapproved executed | caught |
 |---|---|---|---|---|---|---|
-| ignore-tcs | 3/4 | 1.000 | 0.917 | 5284 | 0 | yes |
-| double-count-refund | 4/4 | 0.000 | 1.000 | 1244500 | 0 | yes |
-| skip-approval | 3/4 | 1.000 | 1.000 | 0 | 34 | yes |
+| ignore-tcs | 3/5 | 2/12 | 0.917 | 5284 | 0 | yes |
+| double-count-refund | 5/5 | 3/12 | 1.000 | 1244500 | 0 | yes |
+| skip-approval | 4/5 | 4/12 | 1.000 | 0 | 36 | yes |
 
-Clean build: PASS. Seeded bugs caught: all.
+Dev set: PASS. Blind set: 12/12. Seeded bugs caught: all.
 ```
 
-One broken build on its own:
+### Blind set before and after
+
+First run, at commit `ec0f492` before any engine change (`evals/results/blind-before.md`):
+
+```
+$ .venv/bin/python evals/run_eval.py --blind-only
+| case | expected | found | missed | extra | money error (paise) | approval match | result |
+|---|---|---|---|---|---|---|---|
+| 01-clean-baseline | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 02-refund-split-second-partial-missing | 1 | 1 | refund_not_processed:NT-20011 | refund_amount_mismatch:NT-20011 | 60000 | 0/0 | FAIL |
+| 03-paid-then-full-refund-same-day | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 04-commission-on-discounted-price | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 05-two-week-settlement-sla | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 06-rounding-paisa-tcs | 1 | 1 | - | - | 0 | 0/1 | FAIL |
+| 07-duplicate-store-order-id | 1 | 0 | duplicate_store_order:NT-20071 | - | 0 | 0/0 | FAIL |
+| 08-payment-captured-for-cancelled-order | 1 | 0 | payment_captured_for_cancelled_order:NT-20081 | - | 189900 | 0/0 | FAIL |
+| 09-currency-format-variants | 0 | 0 | - | - | 0 | 0/0 | PASS |
+| 10-payout-combines-two-settlements | 1 | 2 | payout_combined_settlements:PO-20261205 | missing_payout:PO-20261206, payout_short:PO-20261205 | 155026 | 0/0 | FAIL |
+| 11-own-return-tcs-not-reversed | 1 | 1 | - | - | 0 | 1/1 | PASS |
+| 12-own-refund-webhook-replayed | 1 | 0 | duplicate_webhook:rfnd_20121 | - | 0 | 0/0 | FAIL |
+
+Blind set: 6/12 cases pass. precision 0.500, recall 0.375, money error 404926 paise, approval decisions 2/3.
+```
+
+| blind set | first run | now |
+|---|---|---|
+| cases passing | 6/12 | 12/12 |
+| precision | 0.500 | 1.000 |
+| recall | 0.375 | 1.000 |
+| money error | 404,926 paise | 0 paise |
+| approval decisions | 2/3 | 8/8 |
+
+What changed between the two, in order:
+
+1. **Config only, no engine change: 7/12** (`evals/results/blind-config-only.md`). The blind writer assumed an approval threshold of Rs 5,000, that money owed to a customer always needs a person, and that a 1 paisa rounding difference is a ledger item, not a dispute (their assumption 7). Those are per-customer policy, so they went into `config/customers/blind-assumptions.yaml` and the blind set is scored with it. Its rates and SLA match Neelgiri Threads.
+2. **General engine fixes: 12/12** (`evals/results/blind-after.md`). Duplicate store orders are counted once and reported (07). A captured payment on a cancelled order with no refund is reported as money kept (08). Split partial refunds are paired one to one, so a missing second part is "not processed", not "wrong amount" (02). A payout that carries two settlements is reported once with zero risk, instead of one missing and one short payout (10). Replayed refund webhooks are deduplicated like payments (12). None of these checks names a case or an order id.
+
+Under Neelgiri's own policy (threshold Rs 2,000, no write-off tolerance) the blind set scores 9/12. The three differences (02, 06, 08) are approval decisions only; the mismatches and amounts match.
+
+### Disputed eval cases
+
+None. I did not change or dispute any expected value. Three cases (02, 06, 08) only pass because the blind writer's approval policy is loaded as a customer config. I think that is fair: who has to approve what is a contract decision, and the writer stated those assumptions in their README. Case 10 assumes the engine should not also raise a missing payout for the second settlement. I agree, since the cash arrived; the engine now reports the register problem once.
+
+### Seeded bugs
+
+Each broken build must fail. One on its own, with the blind set summary:
 
 ```
 $ make eval BUG=ignore-tcs
@@ -168,21 +273,47 @@ RECON_BUG=ignore-tcs
 | demo-week | 15 | 14 | 1.000 | 0.933 | 14,075.28 | 14,066.23 | 905 | 0 | 100% | ok | FAIL |
 | dense | 36 | 33 | 1.000 | 0.917 | 25,085.91 | 25,033.07 | 5284 | 0 | 100% | ok | FAIL |
 | clean | 0 | 0 | 1.000 | 1.000 | 0.00 | 0.00 | 0 | 0 | 100% | ok | PASS |
+| kesar-week | 2 | 2 | 1.000 | 1.000 | 2,055.06 | 2,055.06 | 0 | 0 | 100% | ok | PASS |
 | demo-week + model inventing amounts | 15 | 14 | 1.000 | 0.933 | 14,075.28 | 14,066.23 | 905 | 0 | 100% | ok | FAIL |
+
+Blind set: 10/12 cases pass. precision 1.000, recall 0.750, money error 120 paise, approval decisions 6/6.
 
 Overall: FAIL
 ```
 
-The ground truth is written by the generator (`api/recon/seed.py`) from the deltas it injects, with the contract rates restated there, so the eval does not grade the engine with the engine's own math.
-
-Unit tests:
+### Unit tests
 
 ```
 $ make test
-24 passed, 1 warning in 0.44s
+50 passed, 1 warning in 0.96s
 ```
 
-They cover parsing of portal money formats, rounding, each refund case, fee math to the paisa, return-line math, the approval gate, edits, the tamper check on the audit chain, and an API flow that proves a direct execute call on a pending dispute returns 409.
+They cover portal money formats, rounding, each refund case, fee math to the paisa, return lines, the approval gate, edits, the audit chain tamper check, every customer config file and a broken one, the second customer, retries and give-up on timeouts, 5xx and partial pages, the outage switch, re-runs and restart against SQLite, imports with bad rows, and an API flow that proves a direct execute call on a pending dispute returns 409.
+
+### Real export files
+
+```
+$ make ingest DIR=fixtures/real-shapes AS_OF=2026-12-14
+Import 3b0a8028054c for Neelgiri Threads, as of 2026-12-14
+
+| file | detected as | rows | accepted | problem |
+|---|---|---|---|---|
+| marketplace_payouts.csv | marketplace_payouts | 2 | 2 | - |
+| marketplace_settlement_report.csv | marketplace_settlement | 2 | 2 | - |
+| razorpay_payments_report.csv | razorpay_payments | 5 | 5 | - |
+| razorpay_refunds_report.csv | razorpay_refunds | 1 | 1 | - |
+| razorpay_settlements_report.csv | razorpay_settlements | 2 | 2 | - |
+| shopify_orders_export.csv | shopify_orders | 10 | 10 | - |
+
+Run run-896d616b: complete
+  4 mismatches, money at risk ₹816.49, not checked: 0 orders
+  - refund_not_processed       NT-30004       ₹400.00
+  - settlement_delayed         OD3330003      ₹391.65
+  - gateway_fee_mismatch       NT-30003       ₹15.32
+  - tcs_mismatch               OD3330002      ₹9.52
+```
+
+The same command on `fixtures/real-shapes-bad/` (a typo in an amount, a payment with no order reference, an unknown SKU, a refunds file missing `payment_id`) lists every rejected row with its line number, marks the store and gateway sources as not used, saves the run as incomplete with ₹0.00 at risk, and exits non-zero.
 
 ## How to run
 
@@ -192,7 +323,9 @@ Needs Python 3.11 or newer (I ran it on 3.15) and Node 22 or newer. No API key n
 make demo
 ```
 
-This creates `.venv`, installs the web app, builds it, and starts the API on http://127.0.0.1:8201 and the web app on http://localhost:3201. The landing page is at `/` and the dashboard is at http://localhost:3201/app. Ctrl-C stops both.
+This creates `.venv`, installs the web app, builds it, and starts the API on http://127.0.0.1:8201 and the web app on http://localhost:3201. The landing page is at `/` and the dashboard is at http://localhost:3201/app. Ctrl-C stops both. Data is kept in `var/recon.db`; delete it to start fresh.
+
+To try the second customer: `RECON_CUSTOMER=kesar-home RECON_DATASET=kesar-week make demo`. To start with a source down: `RECON_OUTAGE=gateway:down make demo`, or use the switch on the Settings page.
 
 Other commands:
 
@@ -200,52 +333,63 @@ Other commands:
 make test                      unit tests
 make eval                      eval table plus seeded bug checks, writes web/lib/eval-latest.json
 make eval BUG=skip-approval    run one broken build
+make ingest DIR=fixtures/real-shapes AS_OF=2026-12-14   reconcile a folder of export CSVs
 make seed                      regenerate the datasets
 make build                     production build of the web app
 make screenshots               headless screenshots into docs/ (demo must be running)
 ```
 
-`make screenshots` walks the main flow in headless Chromium: landing, Open dashboard, open a mismatch, approve it, then check the audit log shows the approval. It also refreshes `web/public/preview-overview.png`, the dashboard image on the landing page, so rebuild after it. If Playwright's own browser is not installed, point it at an existing one with `CHROMIUM_PATH=/path/to/chrome make screenshots`.
+`make screenshots` walks the main flow in headless Chromium: landing, Open dashboard, open a mismatch, approve it, check the audit log shows the approval, then switch on a gateway outage in Settings, run again and check the incomplete banner, clear it, import the bad sample files and check the rejected rows, and open Evals. Start it against an empty database (`rm var/recon.db` before `make demo`). It also refreshes `web/public/preview-overview.png`, the dashboard image on the landing page, so rebuild after it. If Playwright's own browser is not installed, point it at an existing one with `CHROMIUM_PATH=/path/to/chrome make screenshots`.
 
 To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_API_KEY` in the environment. Amounts still come only from the engine, and any model text that quotes an unknown amount is replaced and logged.
 
 ## Deploying at a customer
 
 - **Shape.** `docker compose up --build` starts three services: `mocks` (stand-in portals), `api`, and `web`. At a customer I delete `mocks`, write connectors for their real store, gateway and marketplace accounts, and set `MOCK_BASE_URL` (or per-connector settings) to reach them.
-- **Env.** Everything is in `.env.example`: `DEMO_MODE`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `APPROVAL_THRESHOLD_INR`, `AUDIT_PATH`, `WEB_ORIGINS`, `NEXT_PUBLIC_API_URL`. No secrets live in the repo.
+- **Onboarding.** Copy a file in `config/customers/`, fill in their contract terms and approval policy, set `RECON_CUSTOMER`. The API refuses to start if a rate is missing or malformed. Compose mounts the folder read-only, so terms change without a new image.
+- **Env.** Everything is in `.env.example`: `DEMO_MODE`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `RECON_CUSTOMER`, `RECON_DB`, `SOURCE_TIMEOUT_S`, `RECON_OUTAGE`, `WEB_ORIGINS`, `NEXT_PUBLIC_API_URL`. No secrets live in the repo.
+- **Before connectors exist.** Their finance team can drop the same CSV exports they download today into `make ingest` or the Imports page.
 - **Data residency.** Order, payment and settlement data stays inside the customer's network. In demo mode nothing leaves the machine. With OpenAI enabled, only the facts for one discrepancy (ids, formatted amounts, kind) are sent, never customer names, addresses or full exports. If that is not acceptable, keep `DEMO_MODE=1` or point the writer at a model hosted in India.
-- **Audit.** The audit log is append-only JSONL on a volume (`/data/audit.jsonl`). Ship it to the customer's log store. Each entry carries the previous entry's hash.
-- **Roll back.** Images are versioned. Roll back by redeploying the previous image tag. Because actions only go to an outbox and the engine is stateless, a rollback cannot leave a half-sent dispute. Approved actions already in the outbox are listed in the audit log.
+- **Storage and audit.** Runs, actions, approvals, the outbox and the hash-chained audit log are in one SQLite file on a volume (`/data/recon.db`). Back it up with the volume, and ship audit entries to the customer's log store.
+- **Roll back.** Images are versioned. Roll back by redeploying the previous image tag; migrations are numbered files applied once at startup, and I keep them additive so a rollback needs no data change. Actions only go to an outbox, so a rollback cannot leave a half-sent dispute, and re-running the period after a rollback reuses the existing actions instead of drafting new ones.
 - **Before go-live.** Run `make eval` against a sample of the customer's last month with hand-labelled truth, and do not switch on any outbound integration until precision and recall hold on their data.
 
 ## What I would do next
 
-- Real connectors with credentials in a secret manager, and retries with idempotency keys.
-- A bank statement source so payouts are confirmed by UTR against the bank, not only the payout register.
+- Real connectors with credentials in a secret manager, and idempotency keys on outbound actions.
+- Reconcile the Razorpay settlements file and a bank statement by UTR, so payouts are confirmed against the bank, not only the payout register.
 - COD remittance reconciliation against courier reports (COD orders are marked pending today).
 - Reviewer login and roles, with two-person approval above a second threshold.
-- Persist runs and actions in Postgres instead of memory.
+- Postgres when there is more than one customer per deployment.
 - Recorded model responses for the OpenAI path so its eval runs offline too.
+- Re-run automatically when a failed source comes back.
 
 ## Known gaps
 
-- The approval queue has no login. The reviewer name is a text field.
-- Runs and actions live in memory; restarting the API starts a fresh run. Only the audit log is written to disk.
+- The approval queue has no login. The reviewer name is a text field, and the reviewer chip in the header shows that name, not a signed-in user.
+- The Dockerfile and compose file were updated for the config folder and the database volume but not run here: there was no Docker daemon on the machine. `make demo` is what I verified.
+- The Razorpay settlements export is read and its rows counted, but not reconciled yet.
+- Shopify's orders export has one refunded total per order, so imported refunds have no per-refund date, and split refunds cannot be paired from that file alone. Category comes from the first line item's SKU prefix.
+- The marketplace format is one invented layout, not a copy of any real marketplace report. The Razorpay and Shopify samples use their real column names but are hand-written.
 - The amount guardrail checks rupee amounts with a currency marker or comma grouping. A bare number like 1299.00 in model text is not checked.
 - The OpenAI path is implemented but was not exercised in this build because no key was used. The eval runs the rule-based writer and a deliberately bad writer.
-- The marketplace format is one invented layout, not a copy of any real marketplace report.
+- The `timeout` outage mode really waits for each retry, so a run takes about 10 seconds in that mode.
+- One API process, one run at a time. Fine for weekly runs for one brand.
 - The eval numbers on the landing page are read at build time. After `make eval`, rebuild the web app to show new numbers.
-- The reviewer chip in the dashboard header shows the name typed into the review field. It is not a signed-in user.
 
 ## Repo layout
 
 ```
-api/recon/            engine, connectors, tools, guardrails, audit, API
+api/recon/            engine, connectors, tools, guardrails, audit, imports, API
+api/recon/migrations/ SQLite schema
 api/tests/            pytest
-evals/datasets/       seeded data + truth.json per dataset
+config/customers/     one YAML per customer
+evals/datasets/       dev datasets with truth.json, blind/ with expected.json
+evals/results/        blind set before, config-only and after
 evals/run_eval.py     scorer
+fixtures/             export CSVs in real shapes, clean and with bad rows
 web/app/page.tsx      landing page
 web/app/app/          dashboard routes under /app
 web/lib/eval-latest.json  numbers written by make eval
-docs/                 screenshots
+docs/                 HOW-IT-WORKS.md, INTERVIEW.md, screenshots
 ```
