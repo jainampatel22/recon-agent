@@ -63,9 +63,3 @@ def fmt_inr(paise: int) -> str:
         digits = ",".join(groups + [tail])
     return f"{sign}₹{digits}.{rem:02d}"
 
-
-def paise_to_rupee_str(paise: int) -> str:
-    """Plain '1234.50' string, used when mock portals emit rupee columns."""
-    sign = "-" if paise < 0 else ""
-    rupees, rem = divmod(abs(paise), 100)
-    return f"{sign}{rupees}.{rem:02d}"

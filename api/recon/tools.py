@@ -212,7 +212,3 @@ def call_tool(ctx: RunContext, name: str, args: dict | None = None) -> BaseModel
                      output=tool.summarize(out), duration_ms=int((time.perf_counter() - started) * 1000))
     return out
 
-
-def tool_schemas() -> list[dict]:
-    return [{"name": t.name, "description": t.description, "input_schema": t.input_model.model_json_schema()}
-            for t in TOOLS.values()]
