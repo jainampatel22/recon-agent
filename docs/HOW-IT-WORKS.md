@@ -66,13 +66,15 @@ Each finding is a `Discrepancy` (`api/recon/models.py`) with expected, actual an
 
 `api/recon/tools.py`:
 
-- `_explain` asks the writer (`api/recon/llm.py`: `TemplateWriter` in demo mode, `OpenAIWriter` with a key) for a sentence. `_guarded` runs `guardrails.check_text_amounts`: any rupee amount in the text that is not in this mismatch's tool results means the text is thrown away, the template is used, and a guardrail entry is logged.
+- `_explain` asks the writer for a sentence. `api/recon/llm.py`, `make_writer`: `live_provider()` returns OpenRouter when `OPENROUTER_API_KEY` is set (base URL `https://openrouter.ai/api/v1`, model `OPENROUTER_MODEL`, headers `HTTP-Referer` and `X-Title`), else OpenAI when `OPENAI_API_KEY` is set, else nothing, which means `TemplateWriter` (demo mode). `LiveWriter` is one OpenAI-compatible client for both. Before each call it asks `CallBudget.take(ip)` (10 calls per visitor per 10 minutes, 300 per instance per day) and checks its 20 seconds of model time for this run; past either it raises `LiveUnavailable`. Calls send `max_tokens` 300 with an 8 second timeout.
+- `_guarded` wraps every writer call. A `LiveUnavailable` or any failed call means the template answers, the source is `fallback` with a reason, and a guardrail entry is logged. Then `guardrails.check_text_amounts` runs on the text, live or not: any rupee amount that is not in this mismatch's tool results means the text is thrown away, the template is used, and a guardrail entry is logged. The `Explanation` carries `source` (`demo`, `live: <model>` or `fallback`) and `fallback_reason`, and the dashboard shows them as a badge.
+- The visitor's IP reaches the writer through the `CLIENT_IP` context variable, set per request in `request_log` (`main.py`, `client_ip`).
 - `_draft` picks the action type from `ACTION_FOR_KIND`. A difference within the customer's `writeoff_tolerance_paise` becomes a ledger note instead of a dispute. The amount is copied from the engine; the tool has no amount parameter. `guardrails.requires_approval` applies the customer's policy.
 
 `api/recon/actions.py`, `ActionStore.submit`:
 
 - If an action already exists for the same scope (customer, source, period) and mismatch, it returns that one (`_reuse`). A decided or hand-edited action is left exactly as it is. An untouched pending one takes the new numbers. This is what makes re-runs idempotent. The `UNIQUE (scope, discrepancy_id)` constraint in the migration backs it up.
-- Otherwise it inserts a row in `actions`. If no approval is needed it calls `execute` straight away.
+- Otherwise it inserts a row in `actions`. Its id is `action_id(scope, mismatch id)` in `tools.py`, a hash, so the same run on two machines drafts the same ids. If no approval is needed it calls `execute` straight away.
 
 `execute` is the only way into the `outbox` table. It re-checks the policy and refuses anything risky that is not `approved`.
 
@@ -126,6 +128,14 @@ assistant (any MCP client)
 
 `make deploy-local` runs `deploy/run-local.sh`: build the standalone web app, read `deploy/recon.env.template` (your shell wins), back up an existing database, start uvicorn and `node server.js`, run `deploy/smoke.sh`. On a VM, `deploy/install.sh` does the same as root with systemd units, nginx and cron, and switches a release symlink. See `docs/RUNBOOK.md`.
 
+## The public demo on Vercel
+
+`server.py` at the repo root adds `api/` to the path and imports `recon.main:app`; `vercel.json` uses the FastAPI preset. When `VERCEL` is set, `main.py` puts the database at `/tmp/recon-agent/recon.db`, sets `MOCK_BASE_URL` to `inprocess` (the connectors call the mock portal app through a `TestClient`, no socket), and calls `current_run()` at import, which seeds the run with the rule-based writer. `/api/health` returns `public_demo: true`, and the dashboard shell shows the reset note.
+
+The web project only calls `/api/*` on its own origin (`web/lib/api.ts`, `API` is empty). `web/next.config.ts` rewrites `/api/:path*` to `RECON_API_URL`, or `https://recon-agent-api.vercel.app` on Vercel, or `http://127.0.0.1:$API_PORT` locally.
+
+Vercel answers one visitor from several instances, and each has its own `/tmp` database. `api()` in `web/lib/api.ts` gives every approve, reject, edit and outage call an op id (`X-Demo-Op`), and after it succeeds keeps `{id, method, path, body}` in session storage. Every request carries the last ones as `X-Demo-Journal` (base64 JSON, kept under 6,000 characters). In `request_log`, `replay_journal` applies the entries this instance has not seen through the same `ActionStore` methods as the real routes, so a stale or invalid decision gets the same `GuardrailError` and is skipped. An execute call is never journaled. Each replay adds a `demo_replay` audit entry. This only runs on Vercel or with `RECON_DEMO_JOURNAL=1`.
+
 ## Where to look
 
 | I want to change... | File |
@@ -138,6 +148,8 @@ assistant (any MCP client)
 | an export file shape | `REQUIRED` and the row parsers in `api/recon/imports.py` |
 | the schema | add `api/recon/migrations/002_*.sql` |
 | the eval | `evals/run_eval.py` |
+| the model provider or the cost guard | `live_provider`, `CallBudget`, `LiveWriter` in `api/recon/llm.py` |
+| the Vercel setup | `server.py`, `vercel.json`, `.vercelignore`, `web/next.config.ts` |
 | a metric or an alert | `api/recon/metrics.py`, `deploy/prometheus/alerts.yml` |
 | what an assistant can see | `api/recon/agent_api.py`, `mcp/recon_mcp.py` |
 | the VM install | `deploy/install.sh`, `deploy/systemd/`, `deploy/nginx/` |
