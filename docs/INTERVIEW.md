@@ -1,6 +1,6 @@
 # Interview questions
 
-Twelve questions I would expect about this project, with short answers grounded in the code. File paths point to where the answer lives.
+Questions I would expect about this project, with short answers grounded in the code. 1 to 12 are about the engine and the agent; 13 to 18 are about running it (deploy, incidents, MCP). File paths point to where the answer lives.
 
 ### 1. Why is the matching engine plain Python and not the model?
 
@@ -61,3 +61,29 @@ That my seeded data shared my assumptions. I had never generated a duplicate sto
 - Recorded model responses so the OpenAI path runs in the eval offline.
 - A "config version" column on each run.
 - Retry the run automatically when a source comes back, instead of waiting for a person to press Run again.
+
+## Running it
+
+### 13. How do you deploy it at a customer, and why not Kubernetes?
+
+One VM, three processes: `recon-api` (uvicorn, one worker), `recon-web` (Next.js standalone) and nginx in front, all installed by `deploy/install.sh` with systemd units and a nightly backup cron. A weekly reconciliation for one brand is a few seconds of work and a database of a few hundred KB. Kubernetes would add more moving parts than the app has. Docker and compose files exist for a customer that runs containers. I verified the native path with `make deploy-local` and its smoke test; I did not have an Ubuntu VM or a Docker daemon, so `install.sh` and the image were not run.
+
+### 14. How do upgrades and rollbacks work?
+
+Each upgrade is a new folder under `/opt/recon-agent/releases/` and a symlink switch. `install.sh` backs up the database first, restarts, and waits for `/api/ready`. If ready fails, it switches the symlink back on its own. Migrations are additive, so the previous release can still read the database. Data rollback is separate and deliberate: stop the API, `python -m recon.backup restore <file>`, which checks the backup first and keeps the current file aside. I ran the backup and restore commands locally and pasted the output in `docs/RUNBOOK.md`.
+
+### 15. How would you know something is wrong before the customer does?
+
+`/api/metrics` in Prometheus format and five alert rules in `deploy/prometheus/alerts.yml`: a source failing in the latest run, a rejected credential, no run for 8 days, approvals piling up (more than 10, or the oldest older than 3 days), and the database being unreadable. Metrics are read from SQLite on each scrape, so they are right after a restart. Logs are one JSON object per line with a request id that also goes to the portals, so one grep follows a request end to end.
+
+### 16. Tell me about an incident.
+
+A drill, written up in `docs/POSTMORTEM-2026-12-drill.md`. I broke four things on purpose. The worst finding was an expired gateway key: it looked exactly like a gateway outage, same metric, same alert, and the reason said only "HTTP 401". Someone on call would have waited for the outage to end. Now failures carry a kind, a 401 says which env var to rotate, and it pages straight away. The second was a damaged database that still passed `/api/ready`, which is the check the upgrade script trusts. Now the API refuses to start on a damaged file and ready runs an integrity check.
+
+### 17. Why does the MCP server not let the assistant approve anything?
+
+Approving a dispute sends a claim for money to a marketplace or a gateway. That is a decision a named person at the customer has to own, and the audit log records who it was. The MCP tools (`mcp/recon_mcp.py`) can list, read, explain and show the drafted action. The API routes behind them (`api/recon/agent_api.py`) are GET only and never start a run, and the test checks that. If an assistant could approve, the prompt becomes the approval process, and a prompt injection in a mismatch's evidence could move money.
+
+### 18. How is the MCP server secured?
+
+It refuses to start without `RECON_MCP_TOKEN`, and the API refuses the `/api/agent` routes unless the bearer token matches `RECON_READ_TOKEN` (compared in constant time). With no token configured on the API, those routes are off (503). The token can only read. The weak spot: the dashboard itself still has no login, so the token protects the assistant path, not the whole app. For a real customer, SSO in front of the dashboard comes first.

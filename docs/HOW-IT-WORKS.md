@@ -92,6 +92,40 @@ Say the gateway returns 503. `get_with_retry` tries three times and raises `Sour
 
 `POST /api/imports` (or `make ingest DIR=...`, `api/recon/ingest.py`) calls `imports.import_and_run`. `read_files` detects each CSV by its header (`detect`), parses rows (`_payment`, `_refund`, `_shopify_order`, `settlement_line`, `_payout`) and collects every bad row with its line number. A source with a missing file or a rejected row goes into `failed_sources`. `ImportedSources` has the same three fetch methods as `PortalSources` and raises `SourceError` for a failed source, so the agent, the engine and the incomplete-run path are the same code. The import id is a hash of the files and date, so importing the same files twice re-runs one period.
 
+## Every request: request id and logs
+
+`request_log` in `api/recon/main.py` is HTTP middleware around every call. It takes `X-Request-ID` from the caller (nginx sets one) or makes one (`obs.new_request_id`), puts it in a context variable (`obs.REQUEST_ID`), and writes one JSON line per request with method, path, status and duration. `obs.log(...)` adds the same id to every line written during that request, for example `source_failed` and `run_finished` in `agent.run_agent`. `get_with_retry` sends the id on to the portals. Database errors are turned into a `503` with a reason here (`db_busy`, `db_error`) instead of a bare 500.
+
+## Health, readiness and metrics
+
+- `GET /api/health` (`main.health`): reads the latest run row. `checks.db`, `checks.config`, `checks.last_run.age_s`. `degraded` if the run is incomplete or older than `RECON_STALE_AFTER_S`; `503` only if the database cannot be read.
+- `GET /api/ready` (`main.ready`): `Db.integrity` (`PRAGMA quick_check`), `Db.check_writable` (take the write lock with a 0.5 s limit), and `Db.pending_migrations`. Any failure is a `503` with the reason.
+- `GET /api/metrics` (`api/recon/metrics.py`, `render`): builds Prometheus text by hand from the `runs`, `actions` and `outbox` tables at scrape time. If the database is unreadable it still answers, with `recon_db_up 0`. Alert rules on these names are in `deploy/prometheus/alerts.yml`, and `test_ops.py` checks every name they use is exported.
+- `Db.__init__` runs the integrity check before anything else and raises `DatabaseCorrupt`; `main.py` logs `db_corrupt` and exits with code 3.
+
+## Backups
+
+`api/recon/backup.py`: `create` uses `sqlite3.Connection.backup` (safe while the API writes), checks the copy, and prunes old ones. `restore` checks the backup, moves the live file aside, copies the backup in. `make backup`, `make restore FILE=...`, `make db-check` call it. The VM runs `create` from `/etc/cron.d/recon-backup`.
+
+## MCP: an assistant asks a question
+
+```
+assistant (Claude Desktop, any MCP client)
+  -- stdio JSON-RPC: tools/call list_pending_approvals -->  mcp/recon_mcp.py  list_pending_approvals -> _get
+  -- HTTP GET /api/agent/approvals/pending, Authorization: Bearer <RECON_MCP_TOKEN> -->
+                                                           api/recon/agent_api.py  require_read_token
+                                                             latest_run (no new run) -> _run_payload
+  <-- JSON: pending actions, "Only a person can approve..." --
+```
+
+1. `mcp/recon_mcp.py` registers five functions with the SDK's `MCPServer` (`@server.tool()`). The SDK builds each tool's input schema from the type hints and handles the protocol.
+2. Each tool calls `_get`, the only function that talks to the API. It sends GET requests with the bearer token and turns any non-200 into a `ToolError` the assistant can read.
+3. `api/recon/agent_api.py`, `make_router`: every route depends on `require_read_token`. Routes read the latest saved run through the same `_run_payload` the dashboard uses, so the numbers are the engine's. There is no route that writes.
+
+## Deploy
+
+`make deploy-local` runs `deploy/run-local.sh`: build the standalone web app, read `deploy/recon.env.template` (your shell wins), back up an existing database, start uvicorn and `node server.js`, run `deploy/smoke.sh`. On a VM, `deploy/install.sh` does the same as root with systemd units, nginx and cron, and switches a release symlink. See `docs/RUNBOOK.md`.
+
 ## Where to look
 
 | I want to change... | File |
@@ -104,3 +138,6 @@ Say the gateway returns 503. `get_with_retry` tries three times and raises `Sour
 | an export file shape | `REQUIRED` and the row parsers in `api/recon/imports.py` |
 | the schema | add `api/recon/migrations/002_*.sql` |
 | the eval | `evals/run_eval.py` |
+| a metric or an alert | `api/recon/metrics.py`, `deploy/prometheus/alerts.yml` |
+| what an assistant can see | `api/recon/agent_api.py`, `mcp/recon_mcp.py` |
+| the VM install | `deploy/install.sh`, `deploy/systemd/`, `deploy/nginx/` |
