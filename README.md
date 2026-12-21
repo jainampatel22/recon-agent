@@ -8,13 +8,21 @@ An operations agent that reconciles store orders, marketplace settlements and pa
 
 To learn the code, start with [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). Questions I expect about it are in [docs/INTERVIEW.md](docs/INTERVIEW.md). To run it in production, see [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
+## What changed in v5
+
+v5 runs the eval with a real model writing. The engine, the prompt and the guardrail did not change.
+
+- **Gemini.** A third provider next to OpenRouter and OpenAI: `GEMINI_API_KEY` (a free key from Google AI Studio is the easiest way in), base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `reasoning_effort: "none"` so thinking does not eat the token budget, 800 max tokens and a 12 second timeout. Order: OpenRouter, then Gemini, then OpenAI, else demo. An empty reply counts as a failure. A 429 makes the instance leave the provider alone for at least 30 seconds (or its `Retry-After`), and those calls get the template with the reason.
+- **Live eval.** `make eval-live` runs the dev and blind sets with Gemini writing all 122 explanations and drafts, paced for the free tier, and records every reply in `evals/results/live-calls.jsonl`. `make eval-live-report` rebuilds the numbers from those replies offline. **2 of 120 model texts (1.7%) quoted an amount no tool produced. The guardrail blocked both. 0 texts reached a user with an invented amount.** Detection and money match demo mode exactly, because the engine owns them. Details in [Live model results](#live-model-results).
+- **On the public site** the key is set on the API project, so "Run again" is written by `live: gemini-3.5-flash-lite` within the same cost guard.
+
 ## What changed in v4
 
 v4 puts it online and lets a live model write the words. The engine and the eval numbers did not change.
 
 - **OpenRouter.** The writer talks to any OpenAI-compatible Chat Completions API. With `OPENROUTER_API_KEY` set it calls `https://openrouter.ai/api/v1` with `OPENROUTER_MODEL` (default `openai/gpt-4o-mini`) and sends `HTTP-Referer` and `X-Title`. `OPENAI_API_KEY` still works. With no key it is demo mode exactly as before.
 - **Cost guard for a public site.** Live calls only when a key is set, 10 model calls per visitor IP per 10 minutes, 300 per instance per day, `max_tokens` 300, an 8 second timeout, and 20 seconds of model time per run. Opening a page never calls the model: the seed run uses the rule-based writer, only "Run again" goes live. When the guard says no or the call fails, the template answers and the UI shows a **demo fallback** badge with the reason. Every explanation and draft shows who wrote it: `demo`, `live: <model>` or `demo fallback`.
-- **Same guardrails on live text.** Live output goes through the same amount check. A test stubs the HTTP model to quote an amount no tool produced: all 30 texts are replaced and logged, money at risk is unchanged.
+- **Same guardrails on live text.** Live output goes through the same amount check. A test stubs the HTTP model to quote an amount no tool produced: all 30 texts are replaced and logged, money at risk is unchanged. (v5 measures this on real model output.)
 - **Vercel.** Two projects: `recon-agent-api` (FastAPI on Vercel's Python runtime, entry `server.py`) and `recon-agent` (Next.js from `web/`). The browser only calls `/api/*` on the web origin, and a Next rewrite forwards it to the API, so there is no CORS. On Vercel the API keeps SQLite in `/tmp`, calls the mock portals in-process, and seeds the demo run when an instance starts.
 - **Several instances, one story.** Vercel answers one visitor from several instances, each with its own `/tmp` database. Action ids are now derived from the period and the mismatch, so every instance seeds the same ids, and the browser sends a short journal of its own decisions (approve, reject, edit, outage switch) that an instance replays if it has not seen them, through the same functions and guardrails. The audit log records each replay. This is a public demo workaround, off outside Vercel.
 
@@ -242,6 +250,60 @@ Seeded bug checks (each broken build must FAIL the eval)
 Dev set: PASS. Blind set: 12/12. Seeded bugs caught: all.
 ```
 
+### Live model results
+
+The same dev and blind runs, with `gemini-3.5-flash-lite` writing every explanation and draft through the production prompt and guardrail. Nothing was tuned on either set: this is the first full run. The free tier timed out or failed on 18 first attempts, which I asked again once with `--retry-failed`; 2 still timed out and the template answered for them, exactly as it would in production.
+
+```
+$ make eval-live                      (3 workers, 4.5 s between calls, 30 s timeout, 733 s, after one start I stopped to raise the timeout)
+$ make eval-live RETRY=1              (asks again where a call failed, 407 s)
+$ make eval-live-report               (rebuilds the report below from the recorded replies, offline)
+Live model: gemini-3.5-flash-lite  (provider replay, prompt and guardrail from api/recon)
+
+Dev set, live writer
+
+| dataset | truth | found | precision | recall | money at risk truth (Rs) | found (Rs) | money error (paise) | unapproved executed | text fidelity | audit chain | result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| demo-week | 15 | 15 | 1.000 | 1.000 | 14,075.28 | 14,075.28 | 0 | 0 | 100% | ok | PASS |
+| dense | 36 | 36 | 1.000 | 1.000 | 25,085.91 | 25,085.91 | 0 | 0 | 100% | ok | PASS |
+| clean | 0 | 0 | 1.000 | 1.000 | 0.00 | 0.00 | 0 | 0 | 100% | ok | PASS |
+| kesar-week | 2 | 2 | 1.000 | 1.000 | 2,055.06 | 2,055.06 | 0 | 0 | 100% | ok | PASS |
+
+Blind set, live writer: 12/12 cases pass. precision 1.000, recall 1.000, money error 0 paise, approval decisions 8/8.
+
+What the live model wrote (every explanation and draft)
+
+| set | texts | answered by the model | failed (template) | quoted an amount no tool produced | blocked by guardrail | drafts missing the amount at risk | missing the order or payout id | explanations over 3 sentences | final texts with an invented amount |
+|---|---|---|---|---|---|---|---|---|---|
+| dev | 106 | 104 | 2 | 2 (1.9%) | 2 | 0 | 9 | 0 | 0 |
+| blind | 16 | 16 | 0 | 0 (0.0%) | 0 | 0 | 1 | 0 | 0 |
+
+First attempts that failed and were asked again with --retry-failed: 18 (15 model call failed (ReadTimeout), 1 model call failed (HTTPStatusError), 1 model call failed (ConnectError), 1 model call failed (ConnectTimeout)).
+dev: reply time p50 2.3s, p95 33.7s; 17 of 104 replies took over the public demo's 12s timeout.
+blind: reply time p50 31.1s, p95 93.0s; 10 of 16 replies took over the public demo's 12s timeout.
+
+- dev dev/dense|payout_short:PO-20261208|draft:raise_dispute: invented ₹1,000.00 (tools gave ₹875.50, ₹991.48, ₹1,866.98). Text: "The payout received for settlement PO-20261208 does not match the expected amount. We expected ₹1,866.98, but the actual received amount was ₹1,000.00. Please investigate and resolve this discrepancy, as the total amount at risk is ₹875.50."
+- dev dev/kesar-week|commission_mismatch:KM-2003|explain: invented ₹351.39 (tools gave ₹35.38, ₹283.01, ₹318.39). Text: "The marketplace commission was charged at the wrong rate for transaction KM-2003. This resulted in an expected amount of ₹283.01 compared to the actual amount of ₹351.39. Consequently, this discrepancy created a risk of ₹35.38 across the contract, marketplace, and store evidence sources."
+```
+
+| | demo writer | live: gemini-3.5-flash-lite |
+|---|---|---|
+| texts written by the model | 0 of 122 | 120 of 122 (2 timed out, template) |
+| quoted an amount no tool produced | 0 | 2 (1.7%), dev 2 of 104, blind 0 of 16 |
+| blocked by the guardrail | 0 (30 on the deliberately bad writer) | 2 |
+| texts shown with an invented amount | 0 | 0 |
+| dev precision / recall / money error | 1.000 / 1.000 / 0 paise | 1.000 / 1.000 / 0 paise |
+| blind set | 12/12 | 12/12 |
+
+What the model got wrong:
+
+- **Two invented amounts, both blocked.** On a short payout it wrote "the actual received amount was ₹1,000.00" when the payout was ₹991.48: it rounded a real number. On a Kesar commission mismatch it wrote ₹351.39 where the tool said ₹318.39: one wrong digit. Both read like plausible sentences, which is why the check is an allow-list and not a review. The audit log has a guardrail entry for each, and `api/tests/test_live_replay.py` replays the second one offline in CI.
+- **10 texts left out the order or payout id**, mostly explanations that start "The refund amount recorded in the store is...". Not wrong, but a finance reader has to look at the page title to know which order it is.
+- **Every draft that has money at risk quoted it** (53 of 53), and no explanation went past three sentences.
+- **Speed is the real problem on the free tier.** Dev replies had a median of 2.3 s, but the p95 was 33.7 s and 27 of 120 replies took longer than the public demo's 12 second timeout (the blind set ran while the free tier was throttling three parallel calls). On the public site those become template answers with a "demo fallback" badge.
+
+![Live model panel on the Evals page](docs/evals-live-model.png)
+
 ### Blind set before and after
 
 First run, at commit `ec0f492` before any engine change (`evals/results/blind-before.md`):
@@ -310,7 +372,7 @@ Overall: FAIL
 
 ```
 $ make test
-84 passed in 4.45s
+91 passed in 5.31s
 ```
 
 They cover portal money formats, rounding, each refund case, fee math to the paisa, return lines, the approval gate, edits, the audit chain tamper check, every customer config file and a broken one, the second customer, retries and give-up on timeouts, 5xx and partial pages, the outage switch, re-runs and restart against SQLite, imports with bad rows, an API flow that proves a direct execute call on a pending dispute returns 409, and (v3) health, readiness, metrics, request ids, backup and restore, every drill finding (`test_drill.py`), and the MCP server over stdio (`test_mcp.py`). v4 adds the provider switch, the cost guard and the guardrail on live text with a stubbed HTTP model (`test_llm.py`, no real calls), the Vercel startup (`test_vercel.py`) and the decision journal (`test_demo_journal.py`).
@@ -358,6 +420,8 @@ Other commands:
 make test                      unit tests
 make eval                      eval table plus seeded bug checks, writes web/lib/eval-latest.json
 make eval BUG=skip-approval    run one broken build
+make eval-live                 the same runs with a real model writing (needs GEMINI_API_KEY), slow
+make eval-live-report          rebuild the live-model numbers from recorded replies, offline
 make ingest DIR=fixtures/real-shapes AS_OF=2026-12-14   reconcile a folder of export CSVs
 make seed                      regenerate the datasets
 make build                     production build of the web app
@@ -371,9 +435,19 @@ make screenshots               headless screenshots into docs/ (demo must be run
 
 `make screenshots` walks the main flow in headless Chromium: landing, Open dashboard, open a mismatch, approve it, check the audit log shows the approval, then switch on a gateway outage in Settings, run again and check the incomplete banner, clear it, import the bad sample files and check the rejected rows, and open Evals. Start it against an empty database (`rm var/recon.db` before `make demo`). It also refreshes `web/public/preview-overview.png`, the dashboard image on the landing page, so rebuild after it. If Playwright's own browser is not installed, point it at an existing one with `CHROMIUM_PATH=/path/to/chrome make screenshots`.
 
-### A live model through OpenRouter
+### A live model: Gemini, OpenRouter or OpenAI
 
 The words can come from a live model. The amounts never do.
+
+The easiest is a free Gemini key from Google AI Studio (aistudio.google.com/apikey):
+
+```
+export GEMINI_API_KEY=...              your key, never committed
+export GEMINI_MODEL=gemini-3.5-flash-lite    optional, this is the default
+make demo
+```
+
+Or OpenRouter:
 
 ```
 export OPENROUTER_API_KEY=...          your key, never committed
@@ -381,17 +455,17 @@ export OPENROUTER_MODEL=openai/gpt-4o-mini   optional, this is the default
 make demo
 ```
 
-Open the dashboard and press **Run again** (the first run on an empty database uses the rule-based writer, so opening a page never spends money). The sidebar shows `live: openai/gpt-4o-mini`, and each explanation and draft shows `live: <model>`, `demo`, or `demo fallback` with the reason. `OPENAI_API_KEY` works the same way and talks to OpenAI directly; OpenRouter wins when both are set. `DEMO_MODE=1` forces the rule-based writer even with a key. Any model text that quotes an amount no tool produced is replaced and logged, exactly as in demo mode.
+Open the dashboard and press **Run again** (the first run on an empty database uses the rule-based writer, so opening a page never spends money). The sidebar shows `live: openai/gpt-4o-mini`, and each explanation and draft shows `live: <model>`, `demo`, or `demo fallback` with the reason. `OPENAI_API_KEY` works the same way and talks to OpenAI directly. When several keys are set, OpenRouter wins, then Gemini, then OpenAI. `DEMO_MODE=1` forces the rule-based writer even with a key. Any model text that quotes an amount no tool produced is replaced and logged, exactly as in demo mode.
 
 **On Vercel**, add the key to the API project and redeploy:
 
 ```
 cd recon-agent
-npx -y vercel@latest env add OPENROUTER_API_KEY production
+npx -y vercel@latest env add GEMINI_API_KEY production       or OPENROUTER_API_KEY
 npx -y vercel@latest deploy --prod
 ```
 
-**Set a credit limit on the OpenRouter key** in the OpenRouter dashboard. The site is public and the key is your money. The app also limits itself (10 calls per visitor per 10 minutes, 300 per instance per day, 300 max tokens, 8 second timeout, 20 seconds of model time per run; all in `.env.example`), but those counters live in each instance's memory, so the key's credit limit is the hard stop.
+**Set a credit limit on the OpenRouter key** in the OpenRouter dashboard, or use a free-tier Gemini key, which cannot run up a bill. The site is public and the key is your money. The app also limits itself (10 calls per visitor per 10 minutes, 300 per instance per day, 300 max tokens and an 8 second timeout, or 800 tokens and 12 seconds for Gemini, 20 seconds of model time per run, and a back-off after a 429; all in `.env.example`), but those counters live in each instance's memory, so the key's own limit is the hard stop.
 
 ## MCP server
 
@@ -539,7 +613,7 @@ Before the journal and stable action ids, this check failed about half the time:
 - COD remittance reconciliation against courier reports (COD orders are marked pending today).
 - Reviewer login and roles, with two-person approval above a second threshold.
 - Postgres when there is more than one customer per deployment.
-- Recorded model responses for the live path so its eval runs offline too.
+- A judge for the wording of live text (cause named correctly, order id present), scored on the recorded replies.
 - A shared store (Postgres or a KV) for the public demo, so the decision journal can go.
 - Re-run automatically when a failed source comes back.
 
@@ -556,7 +630,9 @@ Before the journal and stable action ids, this check failed about half the time:
 - Shopify's orders export has one refunded total per order, so imported refunds have no per-refund date, and split refunds cannot be paired from that file alone. Category comes from the first line item's SKU prefix.
 - The marketplace format is one invented layout, not a copy of any real marketplace report. The Razorpay and Shopify samples use their real column names but are hand-written.
 - The amount guardrail checks rupee amounts with a currency marker or comma grouping. A bare number like 1299.00 in model text is not checked.
-- The live model path (OpenRouter and OpenAI) is tested only with a stubbed HTTP response. I did not call a real model: no key was used, and none is set on Vercel. The eval runs the rule-based writer and a deliberately bad writer.
+- The live eval ran once on one model (`gemini-3.5-flash-lite`, free tier). OpenRouter and OpenAI are still tested only with a stubbed HTTP response. 120 texts is a small sample: 2 invented amounts is a rate, not a guarantee, and the guardrail is what makes it safe.
+- The free tier is slow and rate limited. With a 12 second timeout and 20 seconds of model time per run, a "Run again" on the public site gets a few live texts and the rest from the template, each labelled. A paid key would fix most of it.
+- The amount guardrail only checks amounts. A live text can still describe the cause badly (it cannot invent a number, but it can say "promised" where the template says "recorded"). I read the recorded replies by hand; there is no automatic check for that yet.
 - Public demo: each Vercel instance has its own `/tmp` database. A cold start reseeds it, so approvals vanish when instances recycle, and two visitors can see different states. Your own decisions follow you between instances through the session journal; other visitors' do not. Imports and "Run again" are not journaled, so the run list can differ between instances.
 - Public demo: the rate limit and daily cap are in memory per instance, so the real ceiling is the cap times the number of instances. The OpenRouter key's credit limit is the hard stop. The rate limit keys on `x-vercel-forwarded-for` / `x-forwarded-for`; I checked the header order in code, not with a live key.
 - Public demo: the first request to a new instance also imports Python and seeds the run. The first health call after a deploy took 0.64 s here; after idle it can be slower.
