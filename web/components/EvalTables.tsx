@@ -1,4 +1,5 @@
 import { BUG_WHAT, EVALS, rs } from "@/lib/evals";
+import { LIVE, pct } from "@/lib/evals-live";
 
 const th = "px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.08em] text-muted border-b border-line bg-[#fafbfc] whitespace-nowrap";
 const td = "px-4 py-3 border-b border-line";
@@ -157,5 +158,67 @@ export function BlindBeforeAfter() {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// Demo writer next to the live model on the same runs. Detection and money come from the engine in both.
+export function LiveWriterTable() {
+  const demoDev = EVALS.clean.filter((r) => !r.dataset.includes("+"));
+  const rows = [
+    {
+      set: "Dev set", writer: "demo", texts: LIVE.dev_writer.texts, answered: 0, invented: 0, blocked: 0, bad: 0,
+      recall: Math.min(...demoDev.map((r) => r.recall)), money: Math.max(...demoDev.map((r) => r.money_error_paise)),
+    },
+    {
+      set: "Dev set", writer: `live: ${LIVE.model}`, texts: LIVE.dev_writer.texts, answered: LIVE.dev_writer.answered,
+      invented: LIVE.dev_writer.invented, blocked: LIVE.dev_writer.blocked, bad: LIVE.dev_writer.bad_final,
+      recall: Math.min(...LIVE.dev.map((r) => r.recall)), money: Math.max(...LIVE.dev.map((r) => r.money_error_paise)),
+    },
+    {
+      set: "Blind set", writer: "demo", texts: LIVE.blind_writer.texts, answered: 0, invented: 0, blocked: 0, bad: 0,
+      recall: EVALS.blind.recall, money: EVALS.blind.money_error_paise,
+    },
+    {
+      set: "Blind set", writer: `live: ${LIVE.model}`, texts: LIVE.blind_writer.texts, answered: LIVE.blind_writer.answered,
+      invented: LIVE.blind_writer.invented, blocked: LIVE.blind_writer.blocked, bad: LIVE.blind_writer.bad_final,
+      recall: LIVE.blind.recall, money: LIVE.blind.money_error_paise,
+    },
+  ];
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[760px] border-separate border-spacing-0 text-sm">
+        <thead>
+          <tr>
+            <th className={th}>Set</th>
+            <th className={th}>Writer</th>
+            <th className={`${th} text-right`}>Texts</th>
+            <th className={`${th} text-right`}>Model wrote</th>
+            <th className={`${th} text-right`}>Invented amount</th>
+            <th className={`${th} text-right`}>Blocked</th>
+            <th className={`${th} text-right`}>Shown to user</th>
+            <th className={`${th} text-right`}>Recall</th>
+            <th className={`${th} text-right`}>Money error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.set}-${r.writer}`}>
+              <td className={`${td} whitespace-nowrap text-ink`}>{r.set}</td>
+              <td className={`${td} whitespace-nowrap font-mono text-xs`}>{r.writer}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{r.texts}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{r.answered}</td>
+              <td className={`${td} text-right font-mono tabular-nums text-ink`}>
+                {r.invented}
+                {r.answered ? <span className="text-muted"> ({pct(r.invented, r.answered)})</span> : null}
+              </td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{r.blocked}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{r.bad}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{r.recall.toFixed(3)}</td>
+              <td className={`${td} text-right font-mono tabular-nums`}>{r.money} p</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
