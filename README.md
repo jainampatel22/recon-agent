@@ -1,10 +1,22 @@
 # recon-agent
 
+**Live demo: https://recon-agent-eosin.vercel.app** (dashboard at [/app](https://recon-agent-eosin.vercel.app/app), API health at [recon-agent-api.vercel.app/api/health](https://recon-agent-api.vercel.app/api/health)). Public demo on Vercel: data resets when the server restarts.
+
 An operations agent that reconciles store orders, marketplace settlements and payment gateway transactions for an Indian D2C brand, and that a finance team can trust with money.
 
 **Reference build for a fictional customer.** "Neelgiri Threads" and the second customer "Kesar Home Supplies" are made up. All data is seeded by a script or hand-written in this repo. No real company, user count or revenue is implied.
 
 To learn the code, start with [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). Questions I expect about it are in [docs/INTERVIEW.md](docs/INTERVIEW.md). To run it in production, see [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+## What changed in v4
+
+v4 puts it online and lets a live model write the words. The engine and the eval numbers did not change.
+
+- **OpenRouter.** The writer talks to any OpenAI-compatible Chat Completions API. With `OPENROUTER_API_KEY` set it calls `https://openrouter.ai/api/v1` with `OPENROUTER_MODEL` (default `openai/gpt-4o-mini`) and sends `HTTP-Referer` and `X-Title`. `OPENAI_API_KEY` still works. With no key it is demo mode exactly as before.
+- **Cost guard for a public site.** Live calls only when a key is set, 10 model calls per visitor IP per 10 minutes, 300 per instance per day, `max_tokens` 300, an 8 second timeout, and 20 seconds of model time per run. Opening a page never calls the model: the seed run uses the rule-based writer, only "Run again" goes live. When the guard says no or the call fails, the template answers and the UI shows a **demo fallback** badge with the reason. Every explanation and draft shows who wrote it: `demo`, `live: <model>` or `demo fallback`.
+- **Same guardrails on live text.** Live output goes through the same amount check. A test stubs the HTTP model to quote an amount no tool produced: all 30 texts are replaced and logged, money at risk is unchanged.
+- **Vercel.** Two projects: `recon-agent-api` (FastAPI on Vercel's Python runtime, entry `server.py`) and `recon-agent` (Next.js from `web/`). The browser only calls `/api/*` on the web origin, and a Next rewrite forwards it to the API, so there is no CORS. On Vercel the API keeps SQLite in `/tmp`, calls the mock portals in-process, and seeds the demo run when an instance starts.
+- **Several instances, one story.** Vercel answers one visitor from several instances, each with its own `/tmp` database. Action ids are now derived from the period and the mismatch, so every instance seeds the same ids, and the browser sends a short journal of its own decisions (approve, reject, edit, outage switch) that an instance replays if it has not seen them, through the same functions and guardrails. The audit log records each replay. This is a public demo workaround, off outside Vercel.
 
 ## What changed in v3
 
@@ -109,7 +121,7 @@ flowchart LR
     C[Connectors<br/>normalise to paise]
     T[Typed tools]
     E[Matching engine<br/>all money math]
-    W[Writer<br/>OpenAI or rule-based]
+    W[Writer<br/>OpenRouter, OpenAI<br/>or rule-based]
     GR[Amount guardrail]
     A[Approval gate<br/>+ outbox]
     L[(SQLite<br/>runs, actions, approvals,<br/>hash-chained audit)]
@@ -298,10 +310,10 @@ Overall: FAIL
 
 ```
 $ make test
-71 passed in 4.17s
+84 passed in 4.45s
 ```
 
-They cover portal money formats, rounding, each refund case, fee math to the paisa, return lines, the approval gate, edits, the audit chain tamper check, every customer config file and a broken one, the second customer, retries and give-up on timeouts, 5xx and partial pages, the outage switch, re-runs and restart against SQLite, imports with bad rows, an API flow that proves a direct execute call on a pending dispute returns 409, and (v3) health, readiness, metrics, request ids, backup and restore, every drill finding (`test_drill.py`), and the MCP server over stdio (`test_mcp.py`).
+They cover portal money formats, rounding, each refund case, fee math to the paisa, return lines, the approval gate, edits, the audit chain tamper check, every customer config file and a broken one, the second customer, retries and give-up on timeouts, 5xx and partial pages, the outage switch, re-runs and restart against SQLite, imports with bad rows, an API flow that proves a direct execute call on a pending dispute returns 409, and (v3) health, readiness, metrics, request ids, backup and restore, every drill finding (`test_drill.py`), and the MCP server over stdio (`test_mcp.py`). v4 adds the provider switch, the cost guard and the guardrail on live text with a stubbed HTTP model (`test_llm.py`, no real calls), the Vercel startup (`test_vercel.py`) and the decision journal (`test_demo_journal.py`).
 
 ### Real export files
 
@@ -359,7 +371,27 @@ make screenshots               headless screenshots into docs/ (demo must be run
 
 `make screenshots` walks the main flow in headless Chromium: landing, Open dashboard, open a mismatch, approve it, check the audit log shows the approval, then switch on a gateway outage in Settings, run again and check the incomplete banner, clear it, import the bad sample files and check the rejected rows, and open Evals. Start it against an empty database (`rm var/recon.db` before `make demo`). It also refreshes `web/public/preview-overview.png`, the dashboard image on the landing page, so rebuild after it. If Playwright's own browser is not installed, point it at an existing one with `CHROMIUM_PATH=/path/to/chrome make screenshots`.
 
-To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_API_KEY` in the environment. Amounts still come only from the engine, and any model text that quotes an unknown amount is replaced and logged.
+### A live model through OpenRouter
+
+The words can come from a live model. The amounts never do.
+
+```
+export OPENROUTER_API_KEY=...          your key, never committed
+export OPENROUTER_MODEL=openai/gpt-4o-mini   optional, this is the default
+make demo
+```
+
+Open the dashboard and press **Run again** (the first run on an empty database uses the rule-based writer, so opening a page never spends money). The sidebar shows `live: openai/gpt-4o-mini`, and each explanation and draft shows `live: <model>`, `demo`, or `demo fallback` with the reason. `OPENAI_API_KEY` works the same way and talks to OpenAI directly; OpenRouter wins when both are set. `DEMO_MODE=1` forces the rule-based writer even with a key. Any model text that quotes an amount no tool produced is replaced and logged, exactly as in demo mode.
+
+**On Vercel**, add the key to the API project and redeploy:
+
+```
+cd recon-agent
+npx -y vercel@latest env add OPENROUTER_API_KEY production
+npx -y vercel@latest deploy --prod
+```
+
+**Set a credit limit on the OpenRouter key** in the OpenRouter dashboard. The site is public and the key is your money. The app also limits itself (10 calls per visitor per 10 minutes, 300 per instance per day, 300 max tokens, 8 second timeout, 20 seconds of model time per run; all in `.env.example`), but those counters live in each instance's memory, so the key's credit limit is the hard stop.
 
 ## MCP server
 
@@ -377,7 +409,7 @@ To let OpenAI write the explanations and drafts, set `DEMO_MODE=0` and `OPENAI_A
 
 **Auth.** The server refuses to start without `RECON_MCP_TOKEN`. The API serves `/api/agent/*` only when the bearer token matches `RECON_READ_TOKEN`, and those routes are off when that is not set. The token can only read.
 
-**Use with Claude Desktop or any MCP client** that launches stdio servers. Start the API with `RECON_READ_TOKEN` set, then add this to the client's MCP config (in Claude Desktop, `claude_desktop_config.json`), with your own paths and token:
+**Use with any MCP client** that launches stdio servers. Start the API with `RECON_READ_TOKEN` set, then add this to the client's MCP server config, with your own paths and token:
 
 ```json
 {
@@ -451,12 +483,54 @@ A log line from that run:
 - **On a VM.** `sudo bash deploy/install.sh` on Ubuntu: systemd units for the API and web, nginx on port 80 with the API and web on 127.0.0.1, `/etc/recon-agent/recon.env`, nightly backups. `sudo bash deploy/install.sh rollback` goes back one release. Details in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 - **Shape.** `docker compose up --build` starts three services: `mocks` (stand-in portals), `api`, and `web`. At a customer I delete `mocks`, write connectors for their real store, gateway and marketplace accounts, and set `MOCK_BASE_URL` (or per-connector settings) to reach them.
 - **Onboarding.** Copy a file in `config/customers/`, fill in their contract terms and approval policy, set `RECON_CUSTOMER`. The API refuses to start if a rate is missing or malformed. Compose mounts the folder read-only, so terms change without a new image.
-- **Env.** Everything is in `.env.example`: `DEMO_MODE`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `RECON_CUSTOMER`, `RECON_DB`, `SOURCE_TIMEOUT_S`, `RECON_OUTAGE`, `GATEWAY_API_KEY`, `RECON_DB_BUSY_TIMEOUT_MS`, `RECON_STALE_AFTER_S`, `RECON_READ_TOKEN`, `WEB_ORIGINS`, `NEXT_PUBLIC_API_URL`. The VM version with production paths is `deploy/recon.env.template`. No secrets live in the repo.
+- **Env.** Everything is in `.env.example`: `DEMO_MODE`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, the `LIVE_*` cost guard, `RECON_CUSTOMER`, `RECON_DB`, `SOURCE_TIMEOUT_S`, `RECON_OUTAGE`, `GATEWAY_API_KEY`, `RECON_DB_BUSY_TIMEOUT_MS`, `RECON_STALE_AFTER_S`, `RECON_READ_TOKEN`, `WEB_ORIGINS`, `RECON_API_URL`, `NEXT_PUBLIC_API_URL`. The VM version with production paths is `deploy/recon.env.template`. No secrets live in the repo.
 - **Before connectors exist.** Their finance team can drop the same CSV exports they download today into `make ingest` or the Imports page.
-- **Data residency.** Order, payment and settlement data stays inside the customer's network. In demo mode nothing leaves the machine. With OpenAI enabled, only the facts for one discrepancy (ids, formatted amounts, kind) are sent, never customer names, addresses or full exports. If that is not acceptable, keep `DEMO_MODE=1` or point the writer at a model hosted in India.
+- **Data residency.** Order, payment and settlement data stays inside the customer's network. In demo mode nothing leaves the machine. With a live model enabled (OpenRouter or OpenAI), only the facts for one discrepancy (ids, formatted amounts, kind) are sent, never customer names, addresses or full exports. OpenRouter forwards them to the model's provider, so pick a model whose provider the customer has approved. If that is not acceptable, keep `DEMO_MODE=1` or point the writer at a model hosted in India (any OpenAI-compatible endpoint works with a one-line change in `live_provider`).
 - **Storage and audit.** Runs, actions, approvals, the outbox and the hash-chained audit log are in one SQLite file on a volume (`/data/recon.db`). Back it up with the volume, and ship audit entries to the customer's log store.
 - **Roll back.** On a VM, `install.sh rollback`; with containers, redeploy the previous image tag; migrations are numbered files applied once at startup, and I keep them additive so a rollback needs no data change. Actions only go to an outbox, so a rollback cannot leave a half-sent dispute, and re-running the period after a rollback reuses the existing actions instead of drafting new ones.
 - **Before go-live.** Run `make eval` against a sample of the customer's last month with hand-labelled truth, and do not switch on any outbound integration until precision and recall hold on their data.
+
+## The public demo on Vercel
+
+Two Vercel projects deploy from this repo with the CLI. Neither stores a key.
+
+```
+cd recon-agent                                   API project: vercel.json uses the FastAPI preset, entry server.py
+npx -y vercel@latest deploy --prod               -> https://recon-agent-api.vercel.app
+cd web                                           web project: Next.js, /api/* rewritten to the API
+npx -y vercel@latest deploy --prod               -> https://recon-agent-eosin.vercel.app
+```
+
+`recon-agent.vercel.app` belongs to someone else, so the web project got the `-eosin` domain. `RECON_API_URL` on the web project overrides the API address; the default on Vercel is `https://recon-agent-api.vercel.app`. On Vercel the API detects `VERCEL`, keeps SQLite at `/tmp/recon-agent/recon.db`, talks to the mock portals in-process, and seeds the `demo-week` run when an instance starts. The dashboard shows "Public demo: data resets when the server restarts".
+
+What I ran against the live URLs after the deploy:
+
+```
+$ curl -s https://recon-agent-api.vercel.app/api/health
+{"status": "ok", "llm_mode": "demo", "public_demo": true, "dataset": "portal:demo-week"}
+$ curl -s https://recon-agent-api.vercel.app/api/ready
+{"ready":true}
+$ curl -s -X POST https://recon-agent-eosin.vercel.app/api/runs  (through the web's /api rewrite)
+run-46ac5cd4 complete writer demo | mismatches 15 | at risk Rs 14,075.28 | waiting for approval 5
+$ curl -s -o /dev/null -w '%{http_code}' https://recon-agent-eosin.vercel.app/ and https://recon-agent-eosin.vercel.app/app
+200 200
+```
+
+("waiting for approval 5": my headless runs had already approved three disputes on that instance.)
+
+The headless check walks landing, dashboard, a mismatch, approve, and the audit log, in Chromium through the public URL:
+
+```
+$ WEB_URL=https://recon-agent-eosin.vercel.app node web/scripts/verify-live.mjs
+ok  landing https://recon-agent-eosin.vercel.app/ (recon-agent · orders, settlements and payments matched to the paisa)
+ok  dashboard: money at risk ₹14,075.28, writer badge "Demo mode", public demo note shown
+ok  mismatch "Payout received is short of settlement" payout_short:PO-20261208: written by: demo
+ok  approved the drafted action
+ok  audit log has the approval ("live check 2026-12-21T08:07:34") and the hash chain verifies
+live check passed
+```
+
+Before the journal and stable action ids, this check failed about half the time: the approval went to one instance and the audit log was read from another, or the approve call got "action not found" because each instance had drafted its actions with random ids.
 
 ## What I would do next
 
@@ -465,7 +539,8 @@ A log line from that run:
 - COD remittance reconciliation against courier reports (COD orders are marked pending today).
 - Reviewer login and roles, with two-person approval above a second threshold.
 - Postgres when there is more than one customer per deployment.
-- Recorded model responses for the OpenAI path so its eval runs offline too.
+- Recorded model responses for the live path so its eval runs offline too.
+- A shared store (Postgres or a KV) for the public demo, so the decision journal can go.
 - Re-run automatically when a failed source comes back.
 
 ## Known gaps
@@ -481,7 +556,11 @@ A log line from that run:
 - Shopify's orders export has one refunded total per order, so imported refunds have no per-refund date, and split refunds cannot be paired from that file alone. Category comes from the first line item's SKU prefix.
 - The marketplace format is one invented layout, not a copy of any real marketplace report. The Razorpay and Shopify samples use their real column names but are hand-written.
 - The amount guardrail checks rupee amounts with a currency marker or comma grouping. A bare number like 1299.00 in model text is not checked.
-- The OpenAI path is implemented but was not exercised in this build because no key was used. The eval runs the rule-based writer and a deliberately bad writer.
+- The live model path (OpenRouter and OpenAI) is tested only with a stubbed HTTP response. I did not call a real model: no key was used, and none is set on Vercel. The eval runs the rule-based writer and a deliberately bad writer.
+- Public demo: each Vercel instance has its own `/tmp` database. A cold start reseeds it, so approvals vanish when instances recycle, and two visitors can see different states. Your own decisions follow you between instances through the session journal; other visitors' do not. Imports and "Run again" are not journaled, so the run list can differ between instances.
+- Public demo: the rate limit and daily cap are in memory per instance, so the real ceiling is the cap times the number of instances. The OpenRouter key's credit limit is the hard stop. The rate limit keys on `x-vercel-forwarded-for` / `x-forwarded-for`; I checked the header order in code, not with a live key.
+- Public demo: the first request to a new instance also imports Python and seeds the run. The first health call after a deploy took 0.64 s here; after idle it can be slower.
+- The live writer makes up to two calls per mismatch in sequence. With a key, a "Run again" spends at most its 20 seconds of model time, then the rest of the run uses the template.
 - The `timeout` outage mode really waits for each retry, so a run takes about 10 seconds in that mode.
 - One API process, one run at a time. Fine for weekly runs for one brand.
 - The eval numbers on the landing page are read at build time. After `make eval`, rebuild the web app to show new numbers.
