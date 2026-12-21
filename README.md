@@ -604,7 +604,7 @@ ok  audit log has the approval ("live check 2026-12-21T08:07:34") and the hash c
 live check passed
 ```
 
-After v5 (Gemini key added to the API project with `vercel env add GEMINI_API_KEY production`, both projects redeployed from `863e131`):
+After v5 (Gemini key added to the API project with `vercel env add GEMINI_API_KEY production`, both projects redeployed from `863e131`, then again from `1a667dd`):
 
 ```
 $ curl -s https://recon-agent-api.vercel.app/api/health
@@ -628,6 +628,19 @@ live check passed
 ```
 
 The run cost 10 model calls (5 explanations and 5 drafts), then the per-visitor rate limit sent the rest to the template, each labelled with the reason. The headless run came from the same IP straight after, so all its texts were "demo fallback": the cost guard doing its job.
+
+After the last redeploy (`1a667dd`, fresh instances, so fresh counters) the same check opened a mismatch written by the model:
+
+```
+$ LIVE_RUN=1 WEB_URL=https://recon-agent-eosin.vercel.app node web/scripts/verify-live.mjs
+ok  landing https://recon-agent-eosin.vercel.app/ (recon-agent · orders, settlements and payments matched to the paisa)
+ok  dashboard: money at risk ₹14,075.28, writer badge "live: gemini-3.5-flash-lite", public demo note shown
+ok  Run again: run-8ba0b99e explanations by live: gemini-3.5-flash-lite, money at risk ₹14,075.28 (engine, same as before: true)
+ok  mismatch "Settled payout never received" missing_payout:PO-20261206: written by: live: gemini-3.5-flash-lite
+ok  approved the drafted action
+ok  audit log has the approval ("live check 2026-12-21T09:31:15") and the hash chain verifies
+live check passed
+```
 
 Before the journal and stable action ids, this check failed about half the time: the approval went to one instance and the audit log was read from another, or the approve call got "action not found" because each instance had drafted its actions with random ids.
 
