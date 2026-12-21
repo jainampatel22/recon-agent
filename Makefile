@@ -1,6 +1,11 @@
 PY := $(CURDIR)/.venv/bin/python
+# Ports: override per run, e.g. make demo API_PORT=8202 WEB_PORT=3202
 API_PORT ?= 8201
 WEB_PORT ?= 3201
+# The browser calls the API at this URL, and the API allows the web origin, so both follow the ports.
+NEXT_PUBLIC_API_URL ?= http://127.0.0.1:$(API_PORT)
+WEB_ORIGINS ?= http://localhost:$(WEB_PORT),http://127.0.0.1:$(WEB_PORT)
+export API_PORT WEB_PORT NEXT_PUBLIC_API_URL WEB_ORIGINS
 
 .PHONY: setup test eval seed ingest api web build demo screenshots clean
 

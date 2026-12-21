@@ -6,7 +6,7 @@
 import { chromium } from "playwright";
 import { mkdirSync, readdirSync } from "node:fs";
 
-const WEB = process.env.WEB_URL ?? "http://localhost:3201";
+const WEB = process.env.WEB_URL ?? `http://localhost:${process.env.WEB_PORT ?? 3201}`;
 const OUT = new URL("../../docs/", import.meta.url).pathname;
 const PUBLIC = new URL("../public/", import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
@@ -16,7 +16,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce" });
 const page = await ctx.newPage();
 const step = (s) => console.log(`- ${s}`);
-const API = process.env.API_URL ?? "http://127.0.0.1:8201";
+const API = process.env.API_URL ?? `http://127.0.0.1:${process.env.API_PORT ?? 8201}`;
 const FIXTURES = new URL("../../fixtures/", import.meta.url).pathname;
 const csvs = (dir) => readdirSync(`${FIXTURES}${dir}`).filter((f) => f.endsWith(".csv")).map((f) => `${FIXTURES}${dir}/${f}`);
 
