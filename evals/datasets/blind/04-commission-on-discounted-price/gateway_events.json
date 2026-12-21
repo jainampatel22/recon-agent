@@ -1,0 +1,19 @@
+{
+  "payments": [
+    {
+      "entity": "payment",
+      "event_id": "evt_040001",
+      "id": "pay_20041A",
+      "amount": 79900,
+      "currency": "INR",
+      "status": "captured",
+      "notes": {
+        "store_order": "NT-20041"
+      },
+      "fee": 1598,
+      "tax": 288,
+      "created_at": 1796272200
+    }
+  ],
+  "refunds": []
+}

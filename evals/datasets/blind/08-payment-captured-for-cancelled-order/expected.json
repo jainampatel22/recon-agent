@@ -1,0 +1,20 @@
+{
+  "case": "08-payment-captured-for-cancelled-order",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "payment_captured_for_cancelled_order",
+      "readme_kind": null,
+      "reference_id": "NT-20081",
+      "expected_amount_paise": 0,
+      "actual_amount_paise": 189900,
+      "money_at_risk_paise": 189900,
+      "needs_human_approval": true,
+      "note": "Order cancelled in store with no refund. Gateway shows 1899.00 captured, so the customer is owed money back."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 189900
+}

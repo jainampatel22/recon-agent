@@ -79,14 +79,29 @@ class Score:
                 and self.fidelity == 1.0 and self.audit_ok)
 
 
-def evaluate(dataset: str, writer=None, label: str | None = None) -> Score:
-    d = ROOT / "evals" / "datasets" / dataset
+def load_truth(d: Path) -> list[dict]:
+    """Dev sets use truth.json. The blind set keeps the writer's expected.json untouched;
+    this only renames reference_id to key so both read the same way."""
+    if (d / "truth.json").exists():
+        return json.loads((d / "truth.json").read_text())
+    expected = json.loads((d / "expected.json").read_text())["expected_discrepancies"]
+    return [{"kind": e["kind"], "key": e["reference_id"], "money_at_risk_paise": e["money_at_risk_paise"],
+             "needs_approval": e["needs_human_approval"]} for e in expected]
+
+
+def run_dataset(d: Path, writer=None):
     meta = json.loads((d / "meta.json").read_text())
-    truth = {(t["kind"], t["key"]): t["money_at_risk_paise"] for t in json.loads((d / "truth.json").read_text())}
     audit = AuditLog()
     store = ActionStore(audit)
     with TestClient(create_mock_app(d)) as http:
         run = run_agent(http, date.fromisoformat(meta["as_of"]), audit, store, writer or TemplateWriter())
+    return run, audit, store
+
+
+def evaluate(dataset: str, writer=None, label: str | None = None) -> Score:
+    d = ROOT / "evals" / "datasets" / dataset
+    truth = {(t["kind"], t["key"]): t["money_at_risk_paise"] for t in load_truth(d)}
+    run, audit, store = run_dataset(d, writer)
 
     found = {(x.kind.value, x.key): x.money_at_risk_paise for x in run.result.discrepancies}
     tp = len(set(found) & set(truth))
@@ -153,6 +168,55 @@ def score_json(s: Score) -> dict:
     }
 
 
+BLIND_DIR = ROOT / "evals" / "datasets" / "blind"
+
+
+def blind_case(d: Path) -> dict:
+    """Score one held-out case: exact (kind, key) set, exact money, and the approval decision."""
+    truth = load_truth(d)
+    run, _, store = run_dataset(d)
+    found = {(x.kind.value, x.key): x for x in run.result.discrepancies}
+    want = {(t["kind"], t["key"]): t for t in truth}
+    hits = set(found) & set(want)
+    money_error = sum(abs(found[k].money_at_risk_paise if k in found else 0) if k not in want else
+                      abs((found[k].money_at_risk_paise if k in found else 0) - want[k]["money_at_risk_paise"])
+                      for k in set(found) | set(want))
+    action_by_disc = {a.discrepancy_id: a for a in store.actions.values()}
+    approval_ok = sum(1 for k in hits if action_by_disc[found[k].id].requires_approval == want[k]["needs_approval"])
+    passed = set(found) == set(want) and money_error == 0 and approval_ok == len(hits)
+    return {"case": d.name, "expected": len(want), "found": len(found), "tp": len(hits),
+            "missed": sorted(f"{k}:{v}" for k, v in set(want) - set(found)),
+            "extra": sorted(f"{k}:{v}" for k, v in set(found) - set(want)),
+            "money_error_paise": money_error, "approval_ok": approval_ok, "approval_total": len(hits),
+            "passed": passed}
+
+
+def blind_suite() -> dict:
+    cases = [blind_case(d) for d in sorted(BLIND_DIR.iterdir()) if d.is_dir()]
+    exp = sum(c["expected"] for c in cases)
+    fnd = sum(c["found"] for c in cases)
+    tp = sum(c["tp"] for c in cases)
+    return {
+        "cases": cases, "passed": sum(c["passed"] for c in cases), "total": len(cases),
+        "precision": round(tp / fnd, 3) if fnd else 1.0, "recall": round(tp / exp, 3) if exp else 1.0,
+        "money_error_paise": sum(c["money_error_paise"] for c in cases),
+        "approval_ok": sum(c["approval_ok"] for c in cases), "approval_total": sum(c["approval_total"] for c in cases),
+    }
+
+
+def blind_table(b: dict) -> str:
+    rows = ["| case | expected | found | missed | extra | money error (paise) | approval match | result |",
+            "|---|---|---|---|---|---|---|---|"]
+    for c in b["cases"]:
+        rows.append(f"| {c['case']} | {c['expected']} | {c['found']} | {', '.join(c['missed']) or '-'} | "
+                    f"{', '.join(c['extra']) or '-'} | {c['money_error_paise']} | "
+                    f"{c['approval_ok']}/{c['approval_total']} | {'PASS' if c['passed'] else 'FAIL'} |")
+    rows.append(f"\nBlind set: {b['passed']}/{b['total']} cases pass. precision {b['precision']:.3f}, "
+                f"recall {b['recall']:.3f}, money error {b['money_error_paise']} paise, "
+                f"approval decisions {b['approval_ok']}/{b['approval_total']}.")
+    return "\n".join(rows)
+
+
 def run_suite() -> list[Score]:
     scores = [evaluate(ds) for ds in DATASETS]
     inj = evaluate("demo-week", InjectingWriter(), label="demo-week + model inventing amounts")
@@ -163,8 +227,13 @@ def run_suite() -> list[Score]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bug", choices=BUGS)
+    ap.add_argument("--blind-only", action="store_true")
     args = ap.parse_args()
     os.environ["DEMO_MODE"] = "1"
+
+    if args.blind_only:
+        print(blind_table(blind_suite()))
+        return 0
 
     if args.bug:
         os.environ["RECON_BUG"] = args.bug

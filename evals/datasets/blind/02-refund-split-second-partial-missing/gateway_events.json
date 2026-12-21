@@ -1,0 +1,57 @@
+{
+  "payments": [
+    {
+      "entity": "payment",
+      "event_id": "evt_020001",
+      "id": "pay_20011A",
+      "amount": 199800,
+      "currency": "INR",
+      "status": "captured",
+      "notes": {
+        "store_order": "NT-20011"
+      },
+      "fee": 3996,
+      "tax": 719,
+      "created_at": 1796095800
+    },
+    {
+      "entity": "payment",
+      "event_id": "evt_020003",
+      "id": "pay_20012A",
+      "amount": 44900,
+      "currency": "INR",
+      "status": "captured",
+      "notes": {
+        "store_order": "NT-20012"
+      },
+      "fee": 898,
+      "tax": 162,
+      "created_at": 1796185800
+    },
+    {
+      "entity": "payment",
+      "event_id": "evt_020004",
+      "id": "pay_20013A",
+      "amount": 59900,
+      "currency": "INR",
+      "status": "captured",
+      "notes": {
+        "store_order": "NT-20013"
+      },
+      "fee": 1198,
+      "tax": 216,
+      "created_at": 1796279400
+    }
+  ],
+  "refunds": [
+    {
+      "entity": "refund",
+      "event_id": "evt_020002",
+      "id": "rfnd_20011A",
+      "payment_id": "pay_20011A",
+      "amount": 50000,
+      "currency": "INR",
+      "created_at": 1796448900
+    }
+  ]
+}

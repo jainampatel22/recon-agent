@@ -1,0 +1,20 @@
+{
+  "case": "07-duplicate-store-order-id",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "duplicate_store_order",
+      "readme_kind": null,
+      "reference_id": "NT-20071",
+      "expected_amount_paise": 189900,
+      "actual_amount_paise": 379800,
+      "money_at_risk_paise": 0,
+      "needs_human_approval": false,
+      "note": "NT-20071 appears twice in the store export (page overlap). One gateway payment of 1899.00 exists. Order value must count once and no amount_mismatch should be raised."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 0
+}

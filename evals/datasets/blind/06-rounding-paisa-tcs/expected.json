@@ -1,0 +1,20 @@
+{
+  "case": "06-rounding-paisa-tcs",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "tcs_mismatch",
+      "readme_kind": "TCS deducted differs from expected (0.5% of taxable value)",
+      "reference_id": "OD3320061",
+      "expected_amount_paise": 904,
+      "actual_amount_paise": 905,
+      "money_at_risk_paise": 1,
+      "needs_human_approval": false,
+      "note": "Taxable value 1899.00 / 1.05 = 1808.57; 0.5% = 9.04 (9.0428...). Marketplace deducted 9.05. One paisa over, a ledger rounding write-off, not a dispute."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 1
+}

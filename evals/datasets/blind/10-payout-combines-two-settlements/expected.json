@@ -1,0 +1,21 @@
+{
+  "case": "10-payout-combines-two-settlements",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "payout_combined_settlements",
+      "readme_kind": null,
+      "reference_id": "PO-20261205",
+      "related_reference_id": "PO-20261206",
+      "expected_amount_paise": 147533,
+      "actual_amount_paise": 225046,
+      "money_at_risk_paise": 0,
+      "needs_human_approval": false,
+      "note": "Register line PO-20261205 (2250.46) carries both settlements (1475.33 for OD3320101 and 775.13 for OD3320102). No PO-20261206 line exists. The bank credit appears once, so no cash is at risk, but the register and ledger need correcting."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 0
+}

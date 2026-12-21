@@ -1,0 +1,3 @@
+Order ID,Type,Settlement Date,Payout Reference,Sale Amount (Rs.),Commission Rate (%),Commission (Rs.),GST on Commission (Rs.),Shipping Fee (Rs.),GST on Shipping (Rs.),TCS (Rs.),TDS (Rs.),Net Settlement (Rs.)
+OD3320041,Sale,08-Dec-2026,PO-20261208,"1,598.00",15.00,239.70,43.15,65.00,11.70,7.61,1.52,"1,229.32"
+OD3320042,Sale,09-Dec-2026,PO-20261209,599.00,18.00,107.82,19.41,65.00,11.70,2.85,0.57,391.65

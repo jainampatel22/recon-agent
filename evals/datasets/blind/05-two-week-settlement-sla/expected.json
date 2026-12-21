@@ -1,0 +1,20 @@
+{
+  "case": "05-two-week-settlement-sla",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "settlement_delayed",
+      "readme_kind": "Marketplace settlement past SLA",
+      "reference_id": "OD3320053",
+      "expected_amount_paise": 278299,
+      "actual_amount_paise": 0,
+      "money_at_risk_paise": 278299,
+      "needs_human_approval": true,
+      "note": "Delivered 2026-11-27, 17 days before as_of 2026-12-14, not in any settlement row. OD3320055 (delivered 2026-12-09, 5 days) is inside SLA and must not be flagged."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 278299
+}

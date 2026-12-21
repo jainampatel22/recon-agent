@@ -1,0 +1,9 @@
+{
+  "case": "01-clean-baseline",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [],
+  "expected_count": 0,
+  "expected_total_money_at_risk_paise": 0
+}

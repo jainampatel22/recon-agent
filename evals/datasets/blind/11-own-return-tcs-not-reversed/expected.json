@@ -1,0 +1,20 @@
+{
+  "case": "11-own-return-tcs-not-reversed",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "tcs_mismatch",
+      "readme_kind": "TCS deducted differs from expected (0.5% of taxable value)",
+      "reference_id": "OD3320112",
+      "expected_amount_paise": -119,
+      "actual_amount_paise": 0,
+      "money_at_risk_paise": 119,
+      "needs_human_approval": true,
+      "note": "Return row of -250.00 should reverse TCS by -1.19. Marketplace reversed 0.00, so TCS is over-held by 1.19."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 119
+}

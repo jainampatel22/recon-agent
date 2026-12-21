@@ -1,0 +1,58 @@
+{
+  "orders": [
+    {
+      "id": "NT-20021",
+      "source_name": "web",
+      "created_at": "2026-12-06T09:00:00+05:30",
+      "delivered_at": null,
+      "fulfillment_status": "cancelled",
+      "line_items": [
+        {
+          "sku": "NT-TOT-05",
+          "product_type": "accessories"
+        }
+      ],
+      "total_price": "1198.00",
+      "gateway": "razorpay",
+      "refunds": [
+        {
+          "id": "RF-NT-20021-1",
+          "amount": "1198.00",
+          "processed_at": "2026-12-06T18:00:00+05:30"
+        }
+      ]
+    },
+    {
+      "id": "NT-20022",
+      "source_name": "web",
+      "created_at": "2026-12-04T11:00:00+05:30",
+      "delivered_at": "2026-12-07T16:00:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "NT-KUR-07",
+          "product_type": "apparel"
+        }
+      ],
+      "total_price": "1899.00",
+      "gateway": "razorpay",
+      "refunds": []
+    },
+    {
+      "id": "NT-20023",
+      "source_name": "web",
+      "created_at": "2026-12-05T20:15:00+05:30",
+      "delivered_at": "2026-12-09T09:30:00+05:30",
+      "fulfillment_status": "delivered",
+      "line_items": [
+        {
+          "sku": "NT-CUS-11",
+          "product_type": "home"
+        }
+      ],
+      "total_price": "999.00",
+      "gateway": "razorpay",
+      "refunds": []
+    }
+  ]
+}

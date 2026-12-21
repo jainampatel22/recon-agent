@@ -1,0 +1,20 @@
+{
+  "case": "12-own-refund-webhook-replayed",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "duplicate_webhook",
+      "readme_kind": "Duplicate gateway webhook entry",
+      "reference_id": "rfnd_20121",
+      "expected_amount_paise": 79900,
+      "actual_amount_paise": 79900,
+      "money_at_risk_paise": 0,
+      "needs_human_approval": false,
+      "note": "Refund rfnd_20121 (799.00, order NT-20121) arrived twice under two event ids after a timeout. Store refund is 799.00 once, so refund amounts must match with no refund_amount_mismatch."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 0
+}

@@ -1,0 +1,20 @@
+{
+  "case": "02-refund-split-second-partial-missing",
+  "unit": "paise",
+  "as_of": "2026-12-14",
+  "sign_convention": "returns and reversals are negative in settlement rows; expected/actual are the value the engine should report",
+  "expected_discrepancies": [
+    {
+      "kind": "refund_not_processed",
+      "readme_kind": "Refund promised but not processed",
+      "reference_id": "NT-20011",
+      "expected_amount_paise": 30000,
+      "actual_amount_paise": 0,
+      "money_at_risk_paise": 30000,
+      "needs_human_approval": true,
+      "note": "Store has two partial refunds (500.00 and 300.00, total 800.00). Gateway has only the first (500.00). The 300.00 second partial (RF-NT-20011-2) was never processed."
+    }
+  ],
+  "expected_count": 1,
+  "expected_total_money_at_risk_paise": 30000
+}
