@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Check, Lock, Pencil, ShieldCheck, X } from "lucide-react";
 import { ACTION_LABEL, api, inr, paiseToRupeeInput, rupeesToPaise, type Action } from "@/lib/api";
-import { StatusBadge } from "./ui";
+import { StatusBadge, WriterBadge } from "./ui";
 
 export { useReviewer } from "@/lib/reviewer";
 
@@ -76,7 +76,7 @@ export function ActionCard({ action, reviewer, onChange, compact }: { action: Ac
       ) : (
         <pre className={`mt-4 whitespace-pre-wrap rounded-xl border border-line bg-canvas p-4 font-sans text-sm leading-6 text-ink ${compact ? "max-h-32 overflow-hidden" : ""}`}>{action.message}</pre>
       )}
-      <div className="mt-2 text-[11px] text-muted">Message written by: {action.message_source}</div>
+      <div className="mt-2 flex items-center gap-1.5 text-[11px] text-muted">Message written by: <WriterBadge source={action.message_source} /></div>
 
       {action.edits.length > 0 ? (
         <ul className="mt-3 space-y-1 text-xs text-body">

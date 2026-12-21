@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Database, FileText, Landmark, ShieldAlert, Sparkles, Store } from "lucide-react";
 import { api, fieldLabel, fieldValue, inr, type Action, type Discrepancy, type Evidence } from "@/lib/api";
 import { ActionCard, useReviewer } from "@/components/ActionCard";
-import { ErrorBox, PageSkeleton, Panel, SourceTag } from "@/components/ui";
+import { ErrorBox, PageSkeleton, Panel, SourceTag, WriterBadge } from "@/components/ui";
 import { PageHeader } from "@/components/PageHeader";
 
 const SOURCE_TITLE: Record<Evidence["source"], string> = {
@@ -101,11 +101,14 @@ export default function MismatchPage() {
               title="What happened"
               right={
                 <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-                  <Sparkles size={12} /> written by: {d.explanation.source}
+                  <Sparkles size={12} /> written by: <WriterBadge source={d.explanation.source} reason={d.explanation.fallback_reason} />
                 </span>
               }
             >
               <p className="text-[15px] leading-7 text-ink">{d.explanation.text}</p>
+              {d.explanation.source === "fallback" && d.explanation.fallback_reason && d.explanation.blocked_amounts_paise.length === 0 ? (
+                <p className="mt-3 text-xs text-muted">Demo fallback: {d.explanation.fallback_reason}. The rule-based writer answered instead.</p>
+              ) : null}
               {d.explanation.blocked_amounts_paise.length > 0 ? (
                 <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-inset ring-amber-200">
                   <ShieldAlert size={14} className="mt-0.5 shrink-0" />

@@ -67,7 +67,7 @@ function SidebarBody({ path, pending, health, onNavigate }: { path: string; pend
         <div className="flex items-center gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-jade-50 px-2.5 py-1 font-medium text-jade-700 ring-1 ring-inset ring-jade-100">
             <span className="h-1.5 w-1.5 rounded-full bg-jade" />
-            {health ? (health.llm_mode === "demo" ? "Demo mode" : `Model: ${health.llm_mode}`) : "Demo mode"}
+            {health && health.llm_mode !== "demo" ? health.llm_mode : "Demo mode"}
           </span>
           {health ? <span className="truncate font-mono text-[11px] text-muted">{health.dataset}</span> : null}
         </div>
@@ -141,6 +141,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
           }}
         />
         <main className="relative mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-8 lg:pt-8">
+          {health?.public_demo ? (
+            <p className="mb-4 rounded-xl border border-line bg-white/80 px-3 py-2 text-xs text-body">
+              Public demo: data resets when the server restarts. Approvals and edits here are not kept.
+            </p>
+          ) : null}
           <WorkspaceContext.Provider value={health}>{children}</WorkspaceContext.Provider>
         </main>
       </div>

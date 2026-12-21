@@ -64,7 +64,7 @@ export default function Overview() {
         subtitle={
           <>
             As of {run.as_of} · source <span className="font-mono text-xs">{run.dataset}</span> · explanations by{" "}
-            {run.writer === "demo" ? "rule-based writer (demo mode)" : run.writer} · <span className="font-mono text-xs">{run.run_id}</span>
+            {run.writer === "demo" ? "rule-based writer (demo mode)" : run.writer === "openai" ? "live: openai" : run.writer} · <span className="font-mono text-xs">{run.run_id}</span>
           </>
         }
         action={action}

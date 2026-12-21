@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { AlertTriangle } from "lucide-react";
-import type { Action } from "@/lib/api";
+import { writerLabel, type Action } from "@/lib/api";
 
 export function Stat({
   label,
@@ -121,7 +121,7 @@ export function ErrorBox({ message }: { message: string }) {
     <div className="card flex items-start gap-3 border-red-200 p-5 text-sm text-red-800">
       <AlertTriangle size={18} className="mt-0.5 shrink-0 text-red-500" />
       <div>
-        {message}. Is the API running on port 8201? Start everything with <code className="font-mono">make demo</code>.
+        {message}. The API did not answer. Locally, start everything with <code className="font-mono">make demo</code>; on the public demo, reload in a few seconds (cold start).
       </div>
     </div>
   );
@@ -169,3 +169,20 @@ export function PageSkeleton({ kpis = 0, rows = 6 }: { kpis?: number; rows?: num
 
 export const th = "sticky top-0 z-10 bg-[#fafbfc] px-5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.08em] text-muted border-b border-line";
 export const td = "px-5 py-3";
+
+// Which writer produced a piece of text: rule-based demo, the live model, or the template after a live call was
+// skipped or blocked ("demo fallback").
+export function WriterBadge({ source, reason }: { source: string; reason?: string | null }) {
+  const { label, tone } = writerLabel(source);
+  const cls =
+    tone === "live"
+      ? "bg-iris-50 text-iris-700 ring-iris-100"
+      : tone === "fallback"
+        ? "bg-amber-50 text-amber-800 ring-amber-200"
+        : "bg-canvas text-body ring-line";
+  return (
+    <span title={reason ?? undefined} className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${cls}`}>
+      {label}
+    </span>
+  );
+}
