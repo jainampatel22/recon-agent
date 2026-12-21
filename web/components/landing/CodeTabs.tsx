@@ -24,6 +24,12 @@ const TABS: Tab[] = [
     lines: [{ text: "cp .env.example .env" }, { text: "docker compose up --build" }, { text: "" }, { text: "# services: mocks, api, web", comment: true }],
     note: "At a customer, drop the mocks service and point the connectors at the real portals.",
   },
+  {
+    id: "deploy",
+    label: "Deploy",
+    lines: [{ text: "# production setup on this machine, then a smoke test", comment: true }, { text: "make deploy-local" }, { text: "" }, { text: "# on a fresh Ubuntu VM, as root", comment: true }, { text: "sudo bash deploy/install.sh" }],
+    note: "systemd units for the API and web, nginx in front, nightly SQLite backups. docs/RUNBOOK.md has the rest.",
+  },
 ];
 
 export function CodeTabs() {

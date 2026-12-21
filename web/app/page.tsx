@@ -21,6 +21,10 @@ import {
   UserCheck,
   FileWarning,
   History,
+  Activity,
+  BookOpen,
+  Siren,
+  Bot,
 } from "lucide-react";
 import { EVALS } from "@/lib/evals";
 import { FadeUp } from "@/components/landing/FadeUp";
@@ -31,7 +35,7 @@ import { BlindBeforeAfter, BugTable, CleanTable } from "@/components/EvalTables"
 const GITHUB = "https://github.com/jainampatel22";
 const LINKEDIN = "https://www.linkedin.com/in/pateljainam";
 
-const STACK = ["Next.js", "TypeScript", "Tailwind CSS", "FastAPI", "Python", "pydantic", "httpx", "SQLite", "PyYAML", "uvicorn", "pytest", "OpenAI (optional)", "Playwright", "Docker Compose"];
+const STACK = ["Next.js", "TypeScript", "Tailwind CSS", "FastAPI", "Python", "pydantic", "httpx", "SQLite", "PyYAML", "uvicorn", "pytest", "OpenAI (optional)", "Playwright", "Docker Compose", "systemd", "nginx", "Prometheus", "MCP Python SDK"];
 
 const KINDS = [
   "Prepaid order with no captured payment",
@@ -119,6 +123,7 @@ export default function Landing() {
               <a href="#guardrails" className="hover:text-ink">Guardrails</a>
               <a href="#evals" className="hover:text-ink">Evals</a>
               <a href="#run" className="hover:text-ink">Run it</a>
+              <a href="#operate" className="hover:text-ink">Operate it</a>
             </nav>
             <div className="flex items-center gap-2">
               <a href={GITHUB} target="_blank" rel="noreferrer" className="btn-secondary btn-sm hidden sm:inline-flex">
@@ -450,6 +455,59 @@ export default function Landing() {
           <FadeUp delay={100}>
             <CodeTabs />
           </FadeUp>
+        </div>
+      </section>
+
+      {/* 10b. operate it */}
+      <section id="operate" className="scroll-mt-8 border-y border-line bg-white py-24 sm:py-28">
+        <div className="mx-auto max-w-6xl px-5">
+          <SectionHead eyebrow="Operate it" title="Built to be run, and" accent="broken on purpose" sub="A runbook, metrics with alert rules, and a drill where I broke it four ways and wrote down what I saw. Assistants get read-only access over MCP." />
+          <div className="mt-14 grid gap-4 md:grid-cols-2">
+            <FadeUp>
+              <div className="h-full rounded-2xl border border-line bg-canvas/60 p-7">
+                <IconBadge icon={BookOpen} />
+                <h3 className="mt-5 text-lg font-medium">Runbook</h3>
+                <p className="mt-2 text-[15px] leading-7 text-body">One script installs it on an Ubuntu VM with systemd, nginx and a nightly SQLite backup. Upgrades back up first and roll back on their own if the new release is not ready. The restore commands in the runbook are the ones I ran.</p>
+                <code className="mt-4 block rounded-xl bg-white px-4 py-3 font-mono text-xs leading-6 text-ink ring-1 ring-line">make deploy-local<br />sudo bash deploy/install.sh rollback<br />make restore FILE=backups/recon-….db</code>
+                <p className="mt-3 font-mono text-xs text-muted">docs/RUNBOOK.md</p>
+              </div>
+            </FadeUp>
+            <FadeUp delay={80}>
+              <div className="h-full rounded-2xl border border-line bg-canvas/60 p-7">
+                <IconBadge icon={Activity} />
+                <h3 className="mt-5 text-lg font-medium">Metrics and alerts</h3>
+                <p className="mt-2 text-[15px] leading-7 text-body">JSON logs with a request id that follows a run into the portals. Prometheus metrics read from the database, and alert rules for a failing source, a rejected key, a stale run and approvals piling up.</p>
+                <code className="mt-4 block overflow-x-auto rounded-xl bg-white px-4 py-3 font-mono text-xs leading-6 text-ink ring-1 ring-line">recon_source_up{"{"}source=&quot;gateway&quot;{"}"} 0<br />recon_source_failures_total{"{"}kind=&quot;auth&quot;{"}"} 1<br />recon_approvals_pending 8</code>
+                <p className="mt-3 font-mono text-xs text-muted">GET /api/metrics · deploy/prometheus/alerts.yml</p>
+              </div>
+            </FadeUp>
+            <FadeUp>
+              <div className="h-full rounded-2xl border border-line bg-canvas/60 p-7">
+                <IconBadge icon={Siren} />
+                <h3 className="mt-5 text-lg font-medium">Incident drill</h3>
+                <p className="mt-2 text-[15px] leading-7 text-body">I made the gateway return 500s, expired its API key, locked the database and corrupted a copy. Two real weaknesses came out: an expired key looked like an outage, and a damaged database passed the readiness check. Both are fixed, with tests.</p>
+                <ul className="mt-4 space-y-2 text-sm text-body">
+                  <li className="flex gap-2"><BadgeCheck size={16} className="mt-0.5 shrink-0 text-jade-700" /> A 401 now says which key to rotate, and pages at once</li>
+                  <li className="flex gap-2"><BadgeCheck size={16} className="mt-0.5 shrink-0 text-jade-700" /> A damaged database stops the API with the restore steps</li>
+                  <li className="flex gap-2"><BadgeCheck size={16} className="mt-0.5 shrink-0 text-jade-700" /> Reads keep working while another process holds the lock</li>
+                </ul>
+                <p className="mt-3 font-mono text-xs text-muted">docs/POSTMORTEM-2026-12-drill.md</p>
+              </div>
+            </FadeUp>
+            <FadeUp delay={80}>
+              <div className="h-full rounded-2xl border border-line bg-canvas/60 p-7">
+                <IconBadge icon={Bot} />
+                <h3 className="mt-5 text-lg font-medium">MCP server, read-only</h3>
+                <p className="mt-2 text-[15px] leading-7 text-body">An AI assistant can list mismatches, read the evidence and the explanation, see the drafted action and the approval queue. It cannot approve or execute. Moving money stays a decision a person makes in the dashboard.</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {["list_mismatches", "get_mismatch", "explain_mismatch", "draft_action", "list_pending_approvals"].map((t) => (
+                    <span key={t} className="rounded-full bg-white px-3 py-1 font-mono text-xs text-ink ring-1 ring-line">{t}</span>
+                  ))}
+                </div>
+                <p className="mt-3 font-mono text-xs text-muted">mcp/recon_mcp.py · read token only</p>
+              </div>
+            </FadeUp>
+          </div>
         </div>
       </section>
 
