@@ -1,6 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "fluid": true,
-  "builds": [{ "src": "server.py", "use": "@vercel/python" }],
-  "routes": [{ "src": "/(.*)", "dest": "server.py" }]
+  "framework": "fastapi",
+  "fluid": true
 }
