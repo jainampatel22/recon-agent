@@ -7,7 +7,7 @@ const BOXES: Box[] = [
   { x: 260, y: 150, w: 180, h: 70, title: "Connectors", sub: "retry, parse · or file import" },
   { x: 500, y: 150, w: 180, h: 70, title: "Typed tools", sub: "pydantic in and out" },
   { x: 740, y: 40, w: 180, h: 70, title: "Matching engine", sub: "customer YAML · integer paise", tone: "jade" },
-  { x: 740, y: 150, w: 180, h: 70, title: "Writer", sub: "OpenRouter or rule-based", tone: "iris" },
+  { x: 740, y: 150, w: 180, h: 70, title: "Writer", sub: "Gemini or rule-based", tone: "iris" },
   { x: 740, y: 260, w: 180, h: 70, title: "Amount guardrail", sub: "allow-list of tool amounts", tone: "iris" },
   { x: 980, y: 150, w: 180, h: 70, title: "Approval gate", sub: "one execute path · outbox", tone: "navy" },
   { x: 980, y: 260, w: 180, h: 70, title: "Finance reviewer", sub: "Next.js dashboard" },
