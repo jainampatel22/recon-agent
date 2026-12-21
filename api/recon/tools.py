@@ -19,7 +19,7 @@ from recon.audit import AuditLog
 from recon.config import ActionType, CustomerConfig
 from recon.engine import reconcile
 from recon.guardrails import check_text_amounts, requires_approval
-from recon.llm import TemplateWriter, Writer
+from recon.llm import LiveUnavailable, TemplateWriter, Writer
 from recon.models import Discrepancy, Kind, MatchResult, Order, PaymentsBundle, SettlementsBundle
 
 
@@ -75,8 +75,9 @@ class DiscrepancyArgs(BaseModel):
 class Explanation(BaseModel):
     discrepancy_id: str
     text: str
-    source: str  # demo | openai | fallback
+    source: str  # demo | live: <model> | fallback
     blocked_amounts_paise: list[int] = []
+    fallback_reason: str | None = None  # why the template answered instead of the live model
 
 
 @dataclass
@@ -132,26 +133,39 @@ def _match(ctx: RunContext, _: NoArgs) -> MatchResult:
     return ctx.result
 
 
-def _guarded(ctx: RunContext, d: Discrepancy, produce: Callable[[Writer], str], what: str) -> tuple[str, str, list]:
+def _guarded(ctx: RunContext, d: Discrepancy, produce: Callable[[Writer], str],
+             what: str) -> tuple[str, str, list, str | None]:
+    """Returns (text, source, blocked amounts, fallback reason). Live text that quotes an amount no tool
+    produced is replaced by the template, exactly as in demo mode."""
+    template = lambda: produce(TemplateWriter(ctx.config.name))  # noqa: E731
     try:
         text = produce(ctx.writer)
-    except Exception as exc:  # network or API failure: fall back, never block the run
+    except LiveUnavailable as exc:  # cost guard: rate limit, daily cap or run time budget
+        reason = str(exc)
         ctx.audit.append(actor="guardrail", event="guardrail", run_id=ctx.run_id,
-                         detail=f"{what}: model call failed ({type(exc).__name__}), used template")
-        return produce(TemplateWriter(ctx.config.name)), "fallback", []
+                         output={"discrepancy_id": d.id, "writer": ctx.writer.name},
+                         detail=f"{what}: {reason}, used template (demo fallback)")
+        return template(), "fallback", [], reason
+    except Exception as exc:  # network or API failure: fall back, never block the run
+        reason = f"model call failed ({type(exc).__name__})"
+        ctx.audit.append(actor="guardrail", event="guardrail", run_id=ctx.run_id,
+                         output={"discrepancy_id": d.id, "writer": ctx.writer.name},
+                         detail=f"{what}: {reason}, used template (demo fallback)")
+        return template(), "fallback", [], reason
     bad = check_text_amounts(text, d)
     if bad:
         ctx.audit.append(actor="guardrail", event="guardrail", run_id=ctx.run_id,
-                         output={"discrepancy_id": d.id, "blocked_amounts_paise": bad},
+                         output={"discrepancy_id": d.id, "blocked_amounts_paise": bad, "writer": ctx.writer.name},
                          detail=f"{what}: model quoted amounts not produced by any tool, used template")
-        return produce(TemplateWriter(ctx.config.name)), "fallback", bad
-    return text, ctx.writer.name, []
+        return template(), "fallback", bad, "model quoted an amount no tool produced"
+    return text, ctx.writer.name, [], None
 
 
 def _explain(ctx: RunContext, args: DiscrepancyArgs) -> Explanation:
     d = ctx.discrepancy(args.discrepancy_id)
-    text, source, bad = _guarded(ctx, d, lambda w: w.explain(d), "explanation")
-    exp = Explanation(discrepancy_id=d.id, text=text, source=source, blocked_amounts_paise=bad)
+    text, source, bad, reason = _guarded(ctx, d, lambda w: w.explain(d), "explanation")
+    exp = Explanation(discrepancy_id=d.id, text=text, source=source, blocked_amounts_paise=bad,
+                      fallback_reason=reason)
     ctx.explanations[d.id] = exp
     return exp
 
@@ -163,7 +177,7 @@ def _draft(ctx: RunContext, args: DiscrepancyArgs) -> Action:
     writeoff = 0 < amount <= ctx.config.writeoff_tolerance_paise
     if writeoff:
         action_type, counterparty = "flag_for_finance", "Finance team"
-    message, source, _ = _guarded(ctx, d, lambda w: w.draft(d, action_type, counterparty), "draft")
+    message, source, _, _ = _guarded(ctx, d, lambda w: w.draft(d, action_type, counterparty), "draft")
     needs, reason = requires_approval(action_type, amount, ctx.config)
     if writeoff:
         reason = f"within write-off tolerance of {ctx.config.writeoff_tolerance_paise} paise: ledger note, no dispute"

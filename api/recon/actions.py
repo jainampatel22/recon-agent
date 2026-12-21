@@ -39,7 +39,7 @@ class Action(BaseModel):
     amount_paise: int
     amount_source: str  # where the amount came from, e.g. "engine:money_at_risk"
     message: str
-    message_source: str  # "demo", "openai", "fallback"
+    message_source: str  # "demo", "live: <model>", "fallback"
     requires_approval: bool
     approval_reason: str
     status: Status
