@@ -14,12 +14,13 @@ from recon.config import load_customer
 from recon.connectors.clients import PortalSources
 from recon.connectors.mock_services import create_mock_app
 from recon.llm import (
-    CLIENT_IP, CallBudget, LiveUnavailable, LiveWriter, Provider, TemplateWriter, live_provider, llm_mode,
+    CLIENT_IP, Backoff, CallBudget, LiveUnavailable, LiveWriter, Provider, TemplateWriter, live_provider, llm_mode,
     make_writer,
 )
 
 CONFIG = load_customer("neelgiri-threads")
-KEYS = ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "DEMO_MODE", "SITE_URL")
+KEYS = ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "GEMINI_API_KEY", "GEMINI_MODEL",
+        "GEMINI_REASONING_EFFORT", "LIVE_MAX_TOKENS", "DEMO_MODE", "SITE_URL")
 
 
 @pytest.fixture
@@ -161,3 +162,77 @@ def test_run_time_budget_stops_live_calls(monkeypatch):
     state, audit = run(live_writer(stub_model(lambda f: "unused")))
     assert {e.source for e in state.explanations.values()} == {"fallback"}
     assert all("model time" in e.fallback_reason for e in state.explanations.values())
+
+
+def test_gemini_key_switches_to_gemini_with_thinking_off(env):
+    env.setenv("GEMINI_API_KEY", "gm-test")
+    p = live_provider()
+    assert p.name == "gemini" and p.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert p.model == "gemini-3.5-flash-lite" and p.extra_body == {"reasoning_effort": "none"}
+    assert llm_mode() == "live: gemini-3.5-flash-lite"
+    assert "gm-test" not in repr(p)
+    env.setenv("GEMINI_REASONING_EFFORT", "low")
+    env.setenv("GEMINI_MODEL", "gemini-other")
+    assert live_provider().extra_body == {"reasoning_effort": "low"} and live_provider().model == "gemini-other"
+
+
+def test_provider_order_openrouter_then_gemini_then_openai(env):
+    env.setenv("OPENAI_API_KEY", "sk-test")
+    env.setenv("GEMINI_API_KEY", "gm-test")
+    assert live_provider().name == "gemini"
+    env.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    assert live_provider().name == "openrouter"
+
+
+def gemini_writer(handler, backoff=None):
+    provider = Provider("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gm-test",
+                        "gemini-3.5-flash-lite", {}, {"reasoning_effort": "none"})
+    http = httpx.Client(base_url=provider.base_url, transport=httpx.MockTransport(handler),
+                        headers={"Authorization": f"Bearer {provider.api_key}"})
+    return LiveWriter(provider, http=http, budget=CallBudget(per_ip=1000, daily=1000),
+                      backoff=backoff or Backoff())
+
+
+def test_gemini_request_shape_label_and_token_room(env):
+    seen = []
+    w = gemini_writer(stub_model(lambda f: f"Order {f['key']} is off by {f['risk']}.", seen))
+    assert w.max_tokens == 800 and w.name == "live: gemini-3.5-flash-lite"
+    state, _ = run(w)
+    req, body = seen[0]
+    assert str(req.url) == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    assert req.headers["Authorization"] == "Bearer gm-test" and "HTTP-Referer" not in req.headers
+    assert body["model"] == "gemini-3.5-flash-lite" and body["reasoning_effort"] == "none"
+    assert {e.source for e in state.explanations.values()} == {"live: gemini-3.5-flash-lite"}
+    assert state.result.money_at_risk_paise == 1407528
+
+
+def test_gemini_guardrail_still_blocks_invented_amounts():
+    state, audit = run(gemini_writer(stub_model(lambda f: f"Order {f['key']} lost Rs 12,345.67 overall.")))
+    assert all(e.source == "fallback" and e.blocked_amounts_paise == [1234567] for e in state.explanations.values())
+    assert len([e for e in guardrail_events(audit) if "not produced by any tool" in (e.detail or "")]) == 30
+    assert state.result.money_at_risk_paise == 1407528
+
+
+def test_empty_reply_is_a_failure_and_falls_back():
+    state, _ = run(gemini_writer(stub_model(lambda f: "   ")))
+    assert {e.source for e in state.explanations.values()} == {"fallback"}
+    assert {e.fallback_reason for e in state.explanations.values()} == {"model returned an empty reply"}
+
+
+def test_429_backs_off_and_falls_back_without_calling_again():
+    calls = []
+    now = [1_800_000_000.0]
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(429, headers={"retry-after": "45"}, json={"error": "quota"})
+    backoff = Backoff(clock=lambda: now[0])
+    state, audit = run(gemini_writer(handler, backoff))
+    assert len(calls) == 1  # every later call in the run waits out the back-off instead
+    reasons = [state.explanations[d.id].fallback_reason for d in state.result.discrepancies]
+    assert reasons[0] == "provider rate limited (429), backing off for 45s"
+    assert all(r.startswith("provider rate limited (429), backing off") for r in reasons)
+    assert any("429" in (e.detail or "") for e in guardrail_events(audit))
+    assert len(state.result.discrepancies) == 15 and state.result.money_at_risk_paise == 1407528
+    now[0] += 46
+    backoff.check()  # the wait is over
