@@ -604,6 +604,31 @@ ok  audit log has the approval ("live check 2026-12-21T08:07:34") and the hash c
 live check passed
 ```
 
+After v5 (Gemini key added to the API project with `vercel env add GEMINI_API_KEY production`, both projects redeployed from `863e131`):
+
+```
+$ curl -s https://recon-agent-api.vercel.app/api/health
+{"status":"ok", ... "llm_mode":"live: gemini-3.5-flash-lite","llm":{"mode":"live","provider":"gemini","model":"gemini-3.5-flash-lite"},"public_demo":true, ...}
+$ curl -s https://recon-agent-api.vercel.app/api/ready
+{"ready":true}
+$ curl -s -X POST https://recon-agent-eosin.vercel.app/api/runs -d '{"source":"portal"}'   (13.1 s)
+run-f131749f complete writer live: gemini-3.5-flash-lite | mismatches 15 | at risk Rs 14,075.28
+explanations: 5 live: gemini-3.5-flash-lite, 10 fallback ("rate limit: 10 model calls per 10 min per visitor")
+missing_payout:PO-20261206: "Payout PO-20261206 was marked as settled by the marketplace, but no funds were actually
+received. The expected amount is ₹7,118.00 while the actual received amount is ₹0.00. This creates a financial risk of ₹7,118.00."
+
+$ LIVE_RUN=1 WEB_URL=https://recon-agent-eosin.vercel.app node web/scripts/verify-live.mjs
+ok  landing https://recon-agent-eosin.vercel.app/ (recon-agent · orders, settlements and payments matched to the paisa)
+ok  dashboard: money at risk ₹14,075.28, writer badge "live: gemini-3.5-flash-lite", public demo note shown
+ok  Run again: run-12d419d3 explanations by live: gemini-3.5-flash-lite, money at risk ₹14,075.28 (engine, same as before: true)
+ok  mismatch "Settled payout never received" missing_payout:PO-20261206: written by: demo fallback
+ok  approved the drafted action
+ok  audit log has the approval ("live check 2026-12-21T09:29:42") and the hash chain verifies
+live check passed
+```
+
+The run cost 10 model calls (5 explanations and 5 drafts), then the per-visitor rate limit sent the rest to the template, each labelled with the reason. The headless run came from the same IP straight after, so all its texts were "demo fallback": the cost guard doing its job.
+
 Before the journal and stable action ids, this check failed about half the time: the approval went to one instance and the audit log was read from another, or the approve call got "action not found" because each instance had drafted its actions with random ids.
 
 ## What I would do next
