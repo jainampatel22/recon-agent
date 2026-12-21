@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import time
 import uuid
@@ -35,8 +36,9 @@ class JsonFormatter(logging.Formatter):
 
 
 def setup_logging() -> None:
-    """Send our logs and uvicorn's error log through the JSON formatter. Safe to call twice."""
-    handler = logging.StreamHandler(sys.stdout)
+    """Send our logs and uvicorn's error log through the JSON formatter. Safe to call twice.
+    RECON_LOG_STREAM=stderr keeps stdout clean when stdout is a protocol channel (MCP over stdio)."""
+    handler = logging.StreamHandler(sys.stderr if os.environ.get("RECON_LOG_STREAM") == "stderr" else sys.stdout)
     handler.setFormatter(JsonFormatter())
     for name in ("recon", "uvicorn.error"):
         lg = logging.getLogger(name)

@@ -23,6 +23,7 @@ from pydantic import BaseModel
 
 from recon.actions import ActionStore
 from recon.agent import RunState, latest_run, load_run, run_agent
+from recon.agent_api import make_router
 from recon.audit import AuditLog
 from recon.config import list_customers, load_customer
 from recon.connectors.clients import PortalSources
@@ -147,6 +148,10 @@ def _run_payload(run: RunState) -> dict:
             "action": acts[d.id].model_dump() if d.id in acts else None,
         } for d in r.discrepancies],
     }
+
+
+# Read-only routes for the MCP server (mcp/). They never start a run and cannot decide anything.
+app.include_router(make_router(lambda: latest_run(DB, CONFIG.slug), _run_payload))
 
 
 class Review(BaseModel):
