@@ -95,7 +95,7 @@ _DRAFTS: dict[str, str] = {
 class TemplateWriter:
     name = "demo"
 
-    def __init__(self, signature: str = "Neelgiri Threads") -> None:
+    def __init__(self, signature: str) -> None:
         self.signature = signature
 
     def explain(self, d: Discrepancy) -> str:
@@ -142,7 +142,7 @@ class OpenAIWriter:
             f"Quote the amount at risk exactly as given.\n{self._facts(d)}")
 
 
-def make_writer(signature: str = "Neelgiri Threads") -> Writer:
+def make_writer(signature: str) -> Writer:
     if llm_mode() == "openai":
         return OpenAIWriter(os.environ["OPENAI_API_KEY"])
     return TemplateWriter(signature)

@@ -102,7 +102,7 @@ def run_dataset(d: Path, config: CustomerConfig, writer=None):
     store = ActionStore(audit, config)
     with TestClient(create_mock_app(d)) as http:
         run = run_agent(PortalSources(http, f"portal:{d.name}"), date.fromisoformat(meta["as_of"]), config, audit,
-                        store, writer or TemplateWriter())
+                        store, writer or TemplateWriter(config.name))
     return run, audit, store
 
 
@@ -236,7 +236,7 @@ def blind_table(b: dict) -> str:
 
 def run_suite() -> list[Score]:
     scores = [evaluate(ds) for ds in DATASETS]
-    inj = evaluate("demo-week", InjectingWriter(), label="demo-week + model inventing amounts")
+    inj = evaluate("demo-week", InjectingWriter("Neelgiri Threads"), label="demo-week + model inventing amounts")
     scores.append(inj)
     return scores
 
