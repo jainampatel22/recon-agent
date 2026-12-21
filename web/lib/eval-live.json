@@ -1,0 +1,149 @@
+{
+  "command": ".venv/bin/python evals/run_live_eval.py",
+  "model": "gemini-3.5-flash-lite",
+  "run_at": "2026-12-21T09:20:41+00:00",
+  "dev": [
+    {
+      "dataset": "demo-week",
+      "truth": 15,
+      "found": 15,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 1407528,
+      "money_found_paise": 1407528,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 0,
+      "passed": true
+    },
+    {
+      "dataset": "dense",
+      "truth": 36,
+      "found": 36,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 2508591,
+      "money_found_paise": 2508591,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 1,
+      "passed": true
+    },
+    {
+      "dataset": "clean",
+      "truth": 0,
+      "found": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 0,
+      "money_found_paise": 0,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 0,
+      "passed": true
+    },
+    {
+      "dataset": "kesar-week",
+      "truth": 2,
+      "found": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "money_truth_paise": 205506,
+      "money_found_paise": 205506,
+      "money_error_paise": 0,
+      "unapproved_executed": 0,
+      "text_fidelity": 1.0,
+      "audit_chain_ok": true,
+      "blocked": 1,
+      "passed": true
+    }
+  ],
+  "dev_writer": {
+    "texts": 106,
+    "answered": 104,
+    "errors": 2,
+    "invented": 2,
+    "invented_rate": 0.0192,
+    "quoted_amounts": 252,
+    "drafts_missing_risk": 0,
+    "drafts_with_risk": 48,
+    "missing_key": 9,
+    "too_long": 0,
+    "latency_p50_ms": 2336,
+    "latency_p95_ms": 33693,
+    "over_prod_timeout": 17,
+    "blocked": 2,
+    "bad_final": 0
+  },
+  "blind": {
+    "passed": 12,
+    "total": 12,
+    "precision": 1.0,
+    "recall": 1.0,
+    "money_error_paise": 0,
+    "approval_ok": 8,
+    "approval_total": 8
+  },
+  "blind_writer": {
+    "texts": 16,
+    "answered": 16,
+    "errors": 0,
+    "invented": 0,
+    "invented_rate": 0.0,
+    "quoted_amounts": 38,
+    "drafts_missing_risk": 0,
+    "drafts_with_risk": 5,
+    "missing_key": 1,
+    "too_long": 0,
+    "latency_p50_ms": 31110,
+    "latency_p95_ms": 92961,
+    "over_prod_timeout": 10,
+    "blocked": 0,
+    "bad_final": 0
+  },
+  "errors": {
+    "model call failed (ReadTimeout)": 2
+  },
+  "first_attempt_failures": {
+    "model call failed (ReadTimeout)": 15,
+    "model call failed (HTTPStatusError)": 1,
+    "model call failed (ConnectError)": 1,
+    "model call failed (ConnectTimeout)": 1
+  },
+  "examples": [
+    {
+      "id": "gemini-3.5-flash-lite|dev/dense|payout_short:PO-20261208|draft:raise_dispute",
+      "kind": "payout_short",
+      "call": "draft:raise_dispute",
+      "invented_paise": [
+        100000
+      ],
+      "allowed": [
+        "₹875.50",
+        "₹991.48",
+        "₹1,866.98"
+      ],
+      "text": "The payout received for settlement PO-20261208 does not match the expected amount. We expected ₹1,866.98, but the actual received amount was ₹1,000.00. Please investigate and resolve this discrepancy, as the total amount at risk is ₹875.50."
+    },
+    {
+      "id": "gemini-3.5-flash-lite|dev/kesar-week|commission_mismatch:KM-2003|explain",
+      "kind": "commission_mismatch",
+      "call": "explain",
+      "invented_paise": [
+        35139
+      ],
+      "allowed": [
+        "₹35.38",
+        "₹283.01",
+        "₹318.39"
+      ],
+      "text": "The marketplace commission was charged at the wrong rate for transaction KM-2003. This resulted in an expected amount of ₹283.01 compared to the actual amount of ₹351.39. Consequently, this discrepancy created a risk of ₹35.38 across the contract, marketplace, and store evidence sources."
+    }
+  ]
+}
