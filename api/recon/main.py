@@ -4,6 +4,11 @@ portals running elsewhere.
 
 Startup loads and validates the customer config (RECON_CUSTOMER) and opens the
 SQLite database (RECON_DB). Both fail loudly if something is wrong.
+
+On Vercel (VERCEL is set) the filesystem is read-only except /tmp and instances
+are short-lived: the database goes to /tmp, the connectors call the mock portals
+in-process, and each new instance seeds the demo run at startup with the
+rule-based writer, so a cold start never spends model calls.
 """
 from __future__ import annotations
 
@@ -31,16 +36,18 @@ from recon.connectors.mock_services import MODES, SOURCES, create_mock_app
 from recon.db import DatabaseCorrupt, Db
 from recon.guardrails import GuardrailError
 from recon.imports import ImportReport, import_and_run, load_import_files
-from recon.llm import llm_mode
+from recon.llm import CLIENT_IP, TemplateWriter, live_provider, llm_mode
 from recon import metrics
 from recon.models import KIND_LABELS
 from recon.obs import REQUEST_ID, Timer, log, new_request_id, setup_logging
 
 ROOT = Path(__file__).resolve().parents[2]
+ON_VERCEL = bool(os.environ.get("VERCEL"))  # public demo on serverless: /tmp database, data resets
 DATASET = os.environ.get("RECON_DATASET", "demo-week")
 DATASET_DIR = ROOT / "evals" / "datasets" / DATASET
 PORT = int(os.environ.get("API_PORT", "8201"))
-MOCK_BASE_URL = os.environ.get("MOCK_BASE_URL", f"http://127.0.0.1:{PORT}/mock")
+MOCK_BASE_URL = os.environ.get("MOCK_BASE_URL", "inprocess" if ON_VERCEL else f"http://127.0.0.1:{PORT}/mock")
+DEFAULT_DB = "/tmp/recon-agent/recon.db" if ON_VERCEL else str(ROOT / "var" / "recon.db")
 SOURCE_TIMEOUT_S = float(os.environ.get("SOURCE_TIMEOUT_S", "3"))
 # Weekly runs: a run older than 8 days means the schedule stopped.
 STALE_AFTER_S = int(os.environ.get("RECON_STALE_AFTER_S", str(8 * 86400)))
@@ -48,7 +55,7 @@ STALE_AFTER_S = int(os.environ.get("RECON_STALE_AFTER_S", str(8 * 86400)))
 setup_logging()
 CONFIG = load_customer()  # fails fast at startup if the customer file is missing or invalid
 try:
-    DB = Db(os.environ.get("RECON_DB", str(ROOT / "var" / "recon.db")))
+    DB = Db(os.environ.get("RECON_DB", DEFAULT_DB))
 except DatabaseCorrupt as exc:
     log("db_corrupt", logging.CRITICAL, error=str(exc))
     raise SystemExit(3)
@@ -68,10 +75,19 @@ QUIET_PATHS = {"/api/metrics", "/api/health", "/api/ready"}  # scraped every few
 HTTP_REQUESTS: dict[str, int] = {}
 
 
+def client_ip(request: Request) -> str:
+    """The visitor, for the model-call rate limit. Vercel puts the real client first in these headers."""
+    for header in ("x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"):
+        if value := request.headers.get(header, "").split(",")[0].strip():
+            return value
+    return request.client.host if request.client else "unknown"
+
+
 @app.middleware("http")
 async def request_log(request: Request, call_next):
     rid = new_request_id(request.headers.get("x-request-id"))
     token = REQUEST_ID.set(rid)
+    ip_token = CLIENT_IP.set(client_ip(request))
     timer = Timer()
     try:
         response = await call_next(request)
@@ -93,6 +109,7 @@ async def request_log(request: Request, call_next):
         log("request", logging.WARNING if response.status_code >= 500 else logging.INFO,
             method=request.method, path=request.url.path, status=response.status_code, duration_ms=timer.ms)
     REQUEST_ID.reset(token)
+    CLIENT_IP.reset(ip_token)
     return response
 
 
@@ -107,16 +124,19 @@ def _http_client():
     return httpx.Client(base_url=MOCK_BASE_URL, timeout=SOURCE_TIMEOUT_S)
 
 
-def start_portal_run() -> RunState:
+def start_portal_run(writer=None) -> RunState:
     with RUN_LOCK, _http_client() as http:
-        return run_agent(PortalSources(http, f"portal:{DATASET}"), _portal_as_of(), CONFIG, AUDIT, ACTIONS)
+        return run_agent(PortalSources(http, f"portal:{DATASET}"), _portal_as_of(), CONFIG, AUDIT, ACTIONS,
+                         writer=writer)
 
 
 def current_run() -> RunState:
+    """The latest run, seeding one if there is none. The seed uses the rule-based writer: opening a page
+    never spends model calls. "Run again" (POST /api/runs) uses the live model when a key is set."""
     run = latest_run(DB, CONFIG.slug)
     if run is None:
         with RUN_LOCK:  # the first page load fires several requests; only one of them should run
-            run = latest_run(DB, CONFIG.slug) or start_portal_run()
+            run = latest_run(DB, CONFIG.slug) or start_portal_run(TemplateWriter(CONFIG.name))
     return run
 
 
@@ -170,6 +190,11 @@ class Outage(BaseModel):
     mode: str = "down"
 
 
+def _llm_info() -> dict:
+    p = live_provider()
+    return {"mode": "live" if p else "demo", "provider": p.name if p else None, "model": p.model if p else None}
+
+
 @app.get("/api/health")
 def health():
     """Is the service alive and is the data fresh. 503 only when the database cannot be read."""
@@ -187,7 +212,8 @@ def health():
     status = "down" if db != "ok" else "degraded" if degraded else "ok"
     body = {"status": status, "checks": {"db": db, "config": f"config/customers/{CONFIG.slug}.yaml",
                                          "last_run": last_run},
-            "llm_mode": llm_mode(), "dataset": f"portal:{DATASET}", "customer": CONFIG.slug,
+            "llm_mode": llm_mode(), "llm": _llm_info(), "public_demo": ON_VERCEL,
+            "dataset": f"portal:{DATASET}", "customer": CONFIG.slug,
             "customer_name": CONFIG.name, "outage": MOCK_APP.state.outage, "recon_bug": os.environ.get("RECON_BUG")}
     return JSONResponse(body, status_code=503 if status == "down" else 200)
 
@@ -353,3 +379,10 @@ def set_outage(body: Outage):
     AUDIT.append(actor="human:operator", event="demo_switch", output=MOCK_APP.state.outage,
                  detail="simulated outage set" if body.source else "simulated outage cleared")
     return MOCK_APP.state.outage
+
+
+if ON_VERCEL:  # a fresh instance has an empty /tmp: seed the demo run now so health and the first page are ready
+    try:
+        current_run()
+    except Exception:
+        log("seed_failed", logging.ERROR, exc_info=True)
