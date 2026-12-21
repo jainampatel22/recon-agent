@@ -1,6 +1,6 @@
 // Headless check of a deployed (or local) web app, through the same-origin /api rewrite:
 // landing -> Open dashboard -> a mismatch -> approve -> the audit log shows the approval.
-//   WEB_URL=https://recon-agent.vercel.app node scripts/verify-live.mjs
+//   WEB_URL=https://recon-agent-eosin.vercel.app node scripts/verify-live.mjs
 // CHROMIUM_PATH points Playwright at an existing Chromium if its own download is missing.
 // SHOT=path.png saves a screenshot of the audit log at the end.
 import { chromium } from "playwright";

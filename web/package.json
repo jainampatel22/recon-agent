@@ -2,7 +2,7 @@
   "name": "recon-agent-web",
   "private": true,
   "version": "0.1.0",
-  "homepage": "https://recon-agent.vercel.app",
+  "homepage": "https://recon-agent-eosin.vercel.app",
   "scripts": {
     "dev": "next dev -p 3201",
     "build": "next build",

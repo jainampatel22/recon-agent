@@ -2,7 +2,7 @@
 // Set NEXT_PUBLIC_API_URL only to call the API directly from the browser.
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "";
 
-export const LIVE_URL = "https://recon-agent.vercel.app";
+export const LIVE_URL = "https://recon-agent-eosin.vercel.app";
 
 export type Evidence = { source: "store" | "marketplace" | "gateway" | "contract"; ref: string; fields: Record<string, string | number | null> };
 
