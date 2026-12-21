@@ -1,5 +1,3 @@
-from datetime import date
-
 import pytest
 
 from recon.actions import Action, ActionStore
