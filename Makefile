@@ -7,7 +7,7 @@ NEXT_PUBLIC_API_URL ?= http://127.0.0.1:$(API_PORT)
 WEB_ORIGINS ?= http://localhost:$(WEB_PORT),http://127.0.0.1:$(WEB_PORT)
 export API_PORT WEB_PORT NEXT_PUBLIC_API_URL WEB_ORIGINS
 
-.PHONY: setup test eval seed ingest api web build demo screenshots clean
+.PHONY: setup test eval seed ingest api web build demo screenshots clean backup restore db-check
 
 setup: .venv/.ok web/node_modules/.ok
 
@@ -29,6 +29,16 @@ eval: .venv/.ok
 # Reconcile a folder of real export CSVs: make ingest DIR=fixtures/real-shapes AS_OF=2026-12-14
 ingest: .venv/.ok
 	cd api && $(PY) -m recon.ingest $(abspath $(DIR)) $(if $(AS_OF),--as-of $(AS_OF))
+
+# SQLite backups (online, safe while the API runs). Restore needs the API stopped.
+backup: .venv/.ok
+	cd api && $(PY) -m recon.backup create $(if $(RECON_DB),--db $(RECON_DB)) $(if $(BACKUP_DIR),--dir $(BACKUP_DIR))
+
+restore: .venv/.ok
+	cd api && $(PY) -m recon.backup restore $(abspath $(FILE)) $(if $(RECON_DB),--db $(RECON_DB))
+
+db-check: .venv/.ok
+	cd api && $(PY) -m recon.backup check $(if $(RECON_DB),--db $(RECON_DB))
 
 seed: .venv/.ok
 	cd api && $(PY) -m recon.seed
