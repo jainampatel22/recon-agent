@@ -7,6 +7,7 @@ services:
     command: ["uvicorn", "recon.connectors.mock_server:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       RECON_DATASET: ${RECON_DATASET:-demo-week}
+      RECON_OUTAGE: ${RECON_OUTAGE:-}   # e.g. gateway:down to see an incomplete run
 
   api:
     build: .
@@ -15,10 +16,12 @@ services:
         required: false
     environment:
       MOCK_BASE_URL: http://mocks:8000
-      AUDIT_PATH: /data/audit.jsonl
+      RECON_DB: /data/recon.db
+      RECON_CUSTOMER: ${RECON_CUSTOMER:-neelgiri-threads}
       WEB_ORIGINS: http://localhost:3201
     volumes:
-      - audit:/data
+      - recon-data:/data
+      - ./config/customers:/app/config/customers:ro   # customer terms are edited here, not baked in
     ports:
       - "8201:8201"
     depends_on:
@@ -35,4 +38,4 @@ services:
       - api
 
 volumes:
-  audit:
+  recon-data:

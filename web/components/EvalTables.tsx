@@ -150,8 +150,8 @@ export function BlindBeforeAfter() {
         {rows.map(([k, x, y]) => (
           <tr key={k}>
             <td className={`${td} text-body`}>{k}</td>
-            <td className={`${td} text-right font-mono tabular-nums text-muted`}>{x}</td>
-            <td className={`${td} text-right font-mono tabular-nums text-ink`}>{y}</td>
+            <td className={`${td} whitespace-nowrap text-right font-mono tabular-nums text-muted`}>{x}</td>
+            <td className={`${td} whitespace-nowrap text-right font-mono tabular-nums text-ink`}>{y}</td>
           </tr>
         ))}
       </tbody>

@@ -41,7 +41,7 @@ CONFIG = load_customer()  # fails fast at startup if the customer file is missin
 DB = Db(os.environ.get("RECON_DB", str(ROOT / "var" / "recon.db")))
 AUDIT = AuditLog(DB)
 ACTIONS = ActionStore(AUDIT, CONFIG)
-RUN_LOCK = threading.Lock()
+RUN_LOCK = threading.RLock()
 
 app = FastAPI(title="recon-agent API")
 app.add_middleware(
@@ -70,7 +70,11 @@ def start_portal_run() -> RunState:
 
 
 def current_run() -> RunState:
-    return latest_run(DB, CONFIG.slug) or start_portal_run()
+    run = latest_run(DB, CONFIG.slug)
+    if run is None:
+        with RUN_LOCK:  # the first page load fires several requests; only one of them should run
+            run = latest_run(DB, CONFIG.slug) or start_portal_run()
+    return run
 
 
 def _run_payload(run: RunState) -> dict:

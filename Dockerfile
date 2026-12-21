@@ -6,9 +6,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY api ./api
 COPY evals ./evals
+COPY config ./config
 RUN useradd --create-home recon && mkdir -p /data && chown recon /data
 USER recon
 WORKDIR /app/api
-ENV AUDIT_PATH=/data/audit.jsonl
+ENV RECON_DB=/data/recon.db
 EXPOSE 8201
 CMD ["uvicorn", "recon.main:app", "--host", "0.0.0.0", "--port", "8201"]
