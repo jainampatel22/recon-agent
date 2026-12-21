@@ -186,10 +186,10 @@ BLIND_BEFORE = {"passed": 6, "total": 12, "precision": 0.5, "recall": 0.375, "mo
                 "approval_ok": 2, "approval_total": 3, "commit": "ec0f492"}
 
 
-def blind_case(d: Path) -> dict:
+def blind_case(d: Path, writer=None) -> dict:
     """Score one held-out case: exact (kind, key) set, exact money, and the approval decision."""
     truth = load_truth(d)
-    run, _, store = run_dataset(d, load_customer(BLIND_CASE_CUSTOMER.get(d.name, BLIND_CUSTOMER)))
+    run, _, store = run_dataset(d, load_customer(BLIND_CASE_CUSTOMER.get(d.name, BLIND_CUSTOMER)), writer)
     found = {(x.kind.value, x.key): x for x in run.result.discrepancies}
     want = {(t["kind"], t["key"]): t for t in truth}
     hits = set(found) & set(want)
@@ -208,8 +208,9 @@ def blind_case(d: Path) -> dict:
             "unapproved_executed": unapproved, "passed": passed}
 
 
-def blind_suite() -> dict:
-    cases = [blind_case(d) for d in sorted(BLIND_DIR.iterdir()) if d.is_dir()]
+def blind_suite(writer_for=None) -> dict:
+    """writer_for(case_dir) -> writer, for the live-model eval. Default: the rule-based writer."""
+    cases = [blind_case(d, writer_for(d) if writer_for else None) for d in sorted(BLIND_DIR.iterdir()) if d.is_dir()]
     exp = sum(c["expected"] for c in cases)
     fnd = sum(c["found"] for c in cases)
     tp = sum(c["tp"] for c in cases)
